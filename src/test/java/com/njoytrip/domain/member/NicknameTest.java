@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 import com.njoytrip.domain.common.DomainException;
-import com.njoytrip.domain.member.exception.MemberDomainErrorCode;
 
 class NicknameTest {
 	@Test

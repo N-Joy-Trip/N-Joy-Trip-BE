@@ -63,6 +63,9 @@ dependencies {
     // redis
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
 
+    // s3
+    implementation(platform("software.amazon.awssdk:bom:2.59.10"))
+    implementation("software.amazon.awssdk:s3")
 
     mockitoAgent("org.mockito:mockito-core") { isTransitive = false }
 }

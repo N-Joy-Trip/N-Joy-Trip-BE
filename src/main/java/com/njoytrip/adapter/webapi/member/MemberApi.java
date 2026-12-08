@@ -35,9 +35,9 @@ public class MemberApi {
 		/*@AuthenticationPrincipal */ Long memberId,
 		@Valid @RequestBody MemberOnboardingRequest request
 	) {
-		Member member = memberLifeCycle.onboard(memberId, request);
+		Member member = memberLifeCycle.onboard(memberId, request.nickname());
 
-		return ResponseEntity.status(HttpStatus.OK).body(MemberMapper.toInfoResponse(member));
+		return ResponseEntity.noContent().build();
 	}
 
 	@GetMapping("/me")
@@ -63,8 +63,8 @@ public class MemberApi {
 		/*@AuthenticationPrincipal*/ Long memberId,
 		@Valid @RequestBody MemberInfoUpdateRequest request
 	) {
-		Member member = memberUpdater.updateInfo(memberId, request);
+		Member member = memberUpdater.updateInfo(memberId, request.nickname(), request.imageUrl());
 
-		return ResponseEntity.ok(MemberMapper.toInfoResponse(member));
+		return ResponseEntity.noContent().build();
 	}
 }

@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 
 import com.njoytrip.domain.common.DomainException;
 import com.njoytrip.domain.member.enums.Provider;
-import com.njoytrip.domain.member.exception.MemberDomainErrorCode;
 
 class OAuthIdentityTest {
 

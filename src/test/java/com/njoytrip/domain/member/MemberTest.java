@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import com.njoytrip.domain.common.DomainException;
 import com.njoytrip.domain.member.enums.MemberRole;
 import com.njoytrip.domain.member.enums.MemberStatus;
-import com.njoytrip.domain.member.exception.MemberDomainErrorCode;
+import com.njoytrip.domain.common.Image;
 
 class MemberTest {
 
@@ -75,10 +75,12 @@ class MemberTest {
 	@Test
 	void updateInfo() {
 		Nickname nickname = new Nickname("여행자");
+
+		Image image = new Image("http://example.com/photo.jpg");
 		member.onboard(nickname);
 
 		Nickname newNickname = new Nickname("새로운 닉네임");
-		member.updateInfo(newNickname);
+		member.updateInfo(newNickname, image);
 
 		assertThat(member.getNickname()).isEqualTo(newNickname);
 		assertThat(member.getStatus()).isEqualTo(MemberStatus.ACTIVATED);
@@ -87,11 +89,25 @@ class MemberTest {
 	@Test
 	void updateInfoFail() {
 		Nickname nickname = new Nickname("새로운닉네임");
+		Image image = new Image("http://example.com/photo.jpg");
 
-		assertThatThrownBy(() -> member.updateInfo(nickname))
+		assertThatThrownBy(() -> member.updateInfo(nickname, image))
 			.isInstanceOfSatisfying(DomainException.class, e ->
 				assertThat(e.getErrorCode())
 					.isEqualTo(MemberDomainErrorCode.MEMBER_STATUS_INVALID)
 			);
+	}
+
+	@Test
+	void isActive() {
+		assertThat(member.isActive()).isFalse();
+
+		Nickname nickname = new Nickname("테스트 닉네임");
+		member.onboard(nickname);
+
+		assertThat(member.isActive()).isTrue();
+
+		member.deactivate();
+		assertThat(member.isActive()).isFalse();
 	}
 }

@@ -18,7 +18,7 @@ import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.application.common.ErrorCode;
 import com.njoytrip.application.member.MemberErrorCode;
 import com.njoytrip.domain.common.DomainException;
-import com.njoytrip.domain.member.exception.MemberDomainErrorCode;
+import com.njoytrip.domain.member.MemberDomainErrorCode;
 
 class GlobalExceptionHandlerTest {
 

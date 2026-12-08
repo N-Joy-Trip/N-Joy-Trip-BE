@@ -49,7 +49,7 @@ class MemberLifeCycleTest {
 	void onboard() {
 		MemberOnboardingRequest request = new MemberOnboardingRequest("경한");
 
-		memberLifeCycle.onboard(member.getId(), request);
+		memberLifeCycle.onboard(member.getId(), request.nickname());
 		entityManager.flush();
 		entityManager.clear();
 
@@ -63,7 +63,7 @@ class MemberLifeCycleTest {
 	void duplicateNicknameFail() {
 		MemberOnboardingRequest request = new MemberOnboardingRequest("경한");
 
-		memberLifeCycle.onboard(member.getId(), request);
+		memberLifeCycle.onboard(member.getId(), request.nickname());
 
 		Member other = MemberFixture.createMember(new OAuthIdentity(Provider.GOOGLE, "5678"));
 
@@ -71,7 +71,7 @@ class MemberLifeCycleTest {
 		entityManager.flush();
 		entityManager.clear();
 
-		assertThatThrownBy(() -> memberLifeCycle.onboard(other.getId(), request))
+		assertThatThrownBy(() -> memberLifeCycle.onboard(other.getId(), request.nickname()))
 			.isInstanceOfSatisfying(BusinessException.class, e ->
 				assertThat(e.getErrorCode())
 					.isEqualTo(MemberErrorCode.MEMBER_NICKNAME_ALREADY_EXISTS)
@@ -81,7 +81,7 @@ class MemberLifeCycleTest {
 	@Test
 	void deactivate() {
 		MemberOnboardingRequest request = new MemberOnboardingRequest("경한");
-		memberLifeCycle.onboard(member.getId(), request);
+		memberLifeCycle.onboard(member.getId(), request.nickname());
 
 		memberLifeCycle.deactivate(member.getId());
 		entityManager.flush();

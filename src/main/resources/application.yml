@@ -12,3 +12,9 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
     disable-swagger-default-url: true
+
+auth:
+  token:
+    jwt-secret-key: ${JWT_SECRET_KEY}
+    access-ttl: 30m
+    refresh-ttl: 14d

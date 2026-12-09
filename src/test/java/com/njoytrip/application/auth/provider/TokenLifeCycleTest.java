@@ -85,6 +85,48 @@ class TokenLifeCycleTest {
 	}
 
 	@Test
+	void reissue() {
+		UUID loginId = UUID.randomUUID();
+		TokenClaims claims = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		given(tokenFinder.verifyRefreshToken("old-refresh")).willReturn(claims);
+		given(tokenManager.issueAccessToken(eq(loginId), eq(1L), any()))
+			.willReturn("new-access");
+		given(tokenManager.issueRefreshToken(eq(loginId), eq(1L), any()))
+			.willReturn("new-refresh");
+		given(tokenEncoder.encode("old-refresh")).willReturn("old-hash");
+		given(tokenEncoder.encode("new-refresh")).willReturn("new-hash");
+		given(refreshTokenRepository.replaceIfMatches(eq(loginId), eq("old-hash"), any()))
+			.willReturn(true);
+
+		TokenPair result = service.reissue("old-refresh");
+
+		assertThat(result).isEqualTo(new TokenPair("new-access", "new-refresh"));
+		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+		then(refreshTokenRepository).should()
+			.replaceIfMatches(eq(loginId), eq("old-hash"), captor.capture());
+		assertThat(captor.getValue().tokenHash()).isEqualTo("new-hash");
+		assertThat(captor.getValue().expiresAt()).isAfter(Instant.now());
+	}
+
+	@Test
+	void reissueRejectsAlreadyUsedToken() {
+		UUID loginId = UUID.randomUUID();
+		TokenClaims claims = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		given(tokenFinder.verifyRefreshToken("old-refresh")).willReturn(claims);
+		given(tokenManager.issueAccessToken(eq(loginId), eq(1L), any()))
+			.willReturn("new-access");
+		given(tokenManager.issueRefreshToken(eq(loginId), eq(1L), any()))
+			.willReturn("new-refresh");
+		given(tokenEncoder.encode("old-refresh")).willReturn("old-hash");
+		given(tokenEncoder.encode("new-refresh")).willReturn("new-hash");
+
+		assertThatThrownBy(() -> service.reissue("old-refresh"))
+			.isInstanceOf(BusinessException.class);
+	}
+
+	@Test
 	void logout() {
 		UUID loginId = UUID.randomUUID();
 		TokenClaims access = new TokenClaims(loginId, 1L, UUID.randomUUID(),
@@ -138,5 +180,38 @@ class TokenLifeCycleTest {
 			.isInstanceOf(BusinessException.class);
 		then(blackListRepository).shouldHaveNoInteractions();
 		then(refreshTokenRepository).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void logoutDifferentMemberFails() {
+		UUID loginId = UUID.randomUUID();
+		TokenClaims access = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(30));
+		TokenClaims refresh = new TokenClaims(loginId, 2L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		given(tokenFinder.verifyAccessToken("access")).willReturn(access);
+		given(tokenFinder.verifyRefreshToken("refresh")).willReturn(refresh);
+
+		assertThatThrownBy(() -> service.logout("access", "refresh"))
+			.isInstanceOf(BusinessException.class);
+		then(blackListRepository).shouldHaveNoInteractions();
+		then(refreshTokenRepository).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void logoutSkipsExpiredAccessTokenBlacklist() {
+		UUID loginId = UUID.randomUUID();
+		TokenClaims access = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().minusSeconds(1));
+		TokenClaims refresh = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		given(tokenFinder.verifyAccessToken("access")).willReturn(access);
+		given(tokenFinder.verifyRefreshToken("refresh")).willReturn(refresh);
+
+		service.logout("access", "refresh");
+
+		then(blackListRepository).should().save(eq(refresh.tokenId()), any());
+		then(blackListRepository).shouldHaveNoMoreInteractions();
+		then(refreshTokenRepository).should().deleteByLoginId(loginId);
 	}
 }

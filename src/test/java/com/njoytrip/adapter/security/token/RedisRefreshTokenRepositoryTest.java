@@ -15,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import com.njoytrip.application.auth.RefreshToken;
 
@@ -60,6 +61,50 @@ class RedisRefreshTokenRepositoryTest {
 			.willReturn(JsonMapper.builder().build().writeValueAsString(token));
 
 		assertThat(repository.findByLoginId(token.loginId())).contains(token);
+	}
+
+	@Test
+	void replaceIfMatches() {
+		RedisRefreshTokenRepository repository =
+			new RedisRefreshTokenRepository(redis, JsonMapper.builder().build());
+		RefreshToken replacement = new RefreshToken(
+			UUID.randomUUID(), 1L, Instant.now().plusSeconds(60), "new-hash"
+		);
+		given(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+			anyList(), any(), any(), any()))
+			.willReturn(1L);
+
+		assertThat(repository.replaceIfMatches(
+			replacement.loginId(), "old-hash", replacement)).isTrue();
+	}
+
+	@Test
+	void replaceIfMatchesRejectsChangedToken() {
+		RedisRefreshTokenRepository repository =
+			new RedisRefreshTokenRepository(redis, JsonMapper.builder().build());
+		RefreshToken replacement = new RefreshToken(
+			UUID.randomUUID(), 1L, Instant.now().plusSeconds(60), "new-hash"
+		);
+		given(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+			anyList(), any(), any(), any()))
+			.willReturn(0L);
+
+		assertThat(repository.replaceIfMatches(
+			replacement.loginId(), "old-hash", replacement)).isFalse();
+	}
+
+	@Test
+	void replaceIfMatchesRejectsExpiredReplacement() {
+		RedisRefreshTokenRepository repository =
+			new RedisRefreshTokenRepository(redis, JsonMapper.builder().build());
+		RefreshToken replacement = new RefreshToken(
+			UUID.randomUUID(), 1L, Instant.now().minusSeconds(1), "new-hash"
+		);
+
+		assertThatThrownBy(() -> repository.replaceIfMatches(
+			replacement.loginId(), "old-hash", replacement))
+			.isInstanceOf(IllegalArgumentException.class);
+		then(redis).shouldHaveNoInteractions();
 	}
 
 	@Test

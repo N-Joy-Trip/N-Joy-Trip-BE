@@ -127,6 +127,20 @@ class TokenFinderTest {
 	}
 
 	@Test
+	void rejectRefreshTokenWithDifferentMember() {
+		TokenClaims claims = new TokenClaims(UUID.randomUUID(), 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		RefreshToken stored = new RefreshToken(claims.loginId(), 2L,
+			claims.expiresAt(), "hash");
+		given(tokenManager.verifyRefreshToken("refresh")).willReturn(claims);
+		given(repository.findByLoginId(claims.loginId())).willReturn(Optional.of(stored));
+
+		assertThatThrownBy(() -> service.verifyRefreshToken("refresh"))
+			.isInstanceOf(BusinessException.class);
+		then(tokenEncoder).shouldHaveNoInteractions();
+	}
+
+	@Test
 	void rejectInvalidAccessToken() {
 		given(tokenManager.verifyAccessToken("invalid"))
 			.willThrow(new MalformedJwtException("Invalid token"));

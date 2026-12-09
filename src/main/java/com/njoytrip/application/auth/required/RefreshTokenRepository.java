@@ -11,5 +11,7 @@ public interface RefreshTokenRepository {
 
 	Optional<RefreshToken> findByLoginId(UUID loginId);
 
+	boolean replaceIfMatches(UUID loginId, String expectedHash, RefreshToken replacement);
+
 	void deleteByLoginId(UUID loginId);
 }

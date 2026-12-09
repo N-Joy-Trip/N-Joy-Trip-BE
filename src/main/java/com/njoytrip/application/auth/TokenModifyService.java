@@ -36,18 +36,44 @@ public class TokenModifyService implements TokenLifeCycle {
 	@Override
 	public TokenPair issue(Long memberId) {
 		UUID loginId = UUID.randomUUID();
-		Instant now = Instant.now();
-		Instant accessExpiresAt = now.plus(accessTtl);
-		Instant refreshExpiresAt = now.plus(refreshTtl);
 
-		TokenPair tokenPair = TokenPair.issue(
-			loginId, memberId, accessExpiresAt, refreshExpiresAt, tokenManager);
+		Instant refreshExpiresAt = Instant.now().plus(refreshTtl);
+		Instant accessExpiresAt = Instant.now().plus(accessTtl);
 
-		refreshTokenRepository.save(RefreshToken.issue(
-			loginId, memberId, refreshExpiresAt, tokenPair.refreshToken(), tokenEncoder
-		));
-
+		TokenPair tokenPair = createTokenPair(loginId, memberId, accessExpiresAt, refreshExpiresAt);
+		refreshTokenRepository.save(createRefreshToken(loginId, memberId, refreshExpiresAt, tokenPair));
 		return tokenPair;
+	}
+
+	@Override
+	public TokenPair reissue(String refreshToken) {
+		TokenClaims claims = tokenFinder.verifyRefreshToken(refreshToken);
+		Instant refreshExpiresAt = Instant.now().plus(refreshTtl);
+		Instant accessExpiresAt = Instant.now().plus(accessTtl);
+
+		TokenPair tokenPair = createTokenPair(claims.loginId(), claims.memberId(), accessExpiresAt, refreshExpiresAt);
+
+		RefreshToken replacement =
+			createRefreshToken(claims.loginId(), claims.memberId(), refreshExpiresAt, tokenPair);
+
+		if (!refreshTokenRepository.replaceIfMatches(
+			claims.loginId(), tokenEncoder.encode(refreshToken), replacement)) {
+			throw new BusinessException(TokenErrorCode.TOKEN_UNAUTHORIZED);
+		}
+		return tokenPair;
+	}
+
+	private TokenPair createTokenPair(
+		UUID loginId, Long memberId, Instant accessExpiresAt, Instant refreshExpiresAt
+	) {
+		return TokenPair.issue(loginId, memberId, accessExpiresAt, refreshExpiresAt, tokenManager);
+	}
+
+	private RefreshToken createRefreshToken(
+		UUID loginId, Long memberId, Instant expiresAt, TokenPair tokenPair
+	) {
+		return RefreshToken.issue(loginId, memberId, expiresAt,
+			tokenPair.refreshToken(), tokenEncoder);
 	}
 
 	@Override

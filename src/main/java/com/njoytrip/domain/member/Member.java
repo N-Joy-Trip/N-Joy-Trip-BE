@@ -82,7 +82,9 @@ public class Member extends BaseEntity {
 			throw new DomainException(MemberDomainErrorCode.MEMBER_STATUS_INVALID);
 		}
 
-		this.image = image;
+		if (image.url() != null) {
+			this.image = image;
+		}
 		this.nickname = requireNonNull(nickname);
 	}
 

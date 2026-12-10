@@ -57,7 +57,7 @@ public class MemberModifyService implements MemberLifeCycle, MemberUpdater {
 
 	private void validateNicknameChange(Member member, Nickname nickname) {
 		if (nickname.equals(member.getNickname())) {
-			throw new BusinessException(MemberErrorCode.MEMBER_NICKNAME_UNCHANGED);
+			return;
 		}
 
 		validateNicknameChange(nickname);

@@ -15,7 +15,7 @@ public record Image(@Column(length = 2048) String url) {
 	);
 
 	public Image {
-		if (url == null || !PATTERN.matcher(url).matches()) {
+		if (url != null && !PATTERN.matcher(url).matches()) {
 			throw new DomainException(CommonDomainErrorCode.IMAGE_URL_INVALID);
 		}
 	}

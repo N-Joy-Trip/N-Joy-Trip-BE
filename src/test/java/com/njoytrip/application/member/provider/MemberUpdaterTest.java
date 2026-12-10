@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.njoytrip.NJoyTripTestConfiguration;
 import com.njoytrip.adapter.webapi.member.dto.request.MemberInfoUpdateRequest;
-import com.njoytrip.adapter.webapi.member.dto.request.MemberOnboardingRequest;
 import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.application.member.MemberErrorCode;
 import com.njoytrip.application.member.required.MemberRepository;
@@ -43,30 +42,31 @@ class MemberUpdaterTest {
 	void setUp() {
 		member = MemberFixture.createMember();
 		memberRepository.save(member);
-		memberLifeCycle.onboard(member.getId(), new MemberOnboardingRequest("원석"));
+		memberLifeCycle.onboard(member.getId(), "원석");
 		entityManager.flush();
 		entityManager.clear();
 	}
 
 	@Test
 	void updateInfo() {
-		MemberInfoUpdateRequest request = new MemberInfoUpdateRequest("경한");
+		MemberInfoUpdateRequest request = new MemberInfoUpdateRequest("경한", "http://example.com/photo.jpg");
 
-		memberUpdater.updateInfo(member.getId(), request);
+		memberUpdater.updateInfo(member.getId(), request.nickname(), request.imageUrl());
 		entityManager.flush();
 		entityManager.clear();
 
 		Member found = memberRepository.findById(member.getId()).orElseThrow();
 
 		assertThat(found.getNickname().value()).isEqualTo(request.nickname());
+		assertThat(found.getImage().url()).isEqualTo(request.imageUrl());
 		assertThat(found.getStatus()).isEqualTo(MemberStatus.ACTIVATED);
 	}
 
 	@Test
 	void duplicateNicknameFail() {
-		MemberInfoUpdateRequest request1 = new MemberInfoUpdateRequest("원석");
+		MemberInfoUpdateRequest request1 = new MemberInfoUpdateRequest("원석", "http://example.com/photo.jpg");
 
-		assertThatThrownBy(() -> memberUpdater.updateInfo(member.getId(), request1))
+		assertThatThrownBy(() -> memberUpdater.updateInfo(member.getId(), request1.nickname(), request1.imageUrl()))
 			.isInstanceOfSatisfying(BusinessException.class, e ->
 				assertThat(e.getErrorCode())
 					.isEqualTo(MemberErrorCode.MEMBER_NICKNAME_UNCHANGED)
@@ -75,14 +75,14 @@ class MemberUpdaterTest {
 		OAuthIdentity oAuthIdentity = MemberFixture.createOAuthIdentity("구글id");
 		Member other = MemberFixture.createMember(oAuthIdentity);
 		memberRepository.save(other);
-		memberLifeCycle.onboard(other.getId(), new MemberOnboardingRequest("경한"));
+		memberLifeCycle.onboard(other.getId(), "경한");
 
-		MemberInfoUpdateRequest request2 = new MemberInfoUpdateRequest("원석");
+		MemberInfoUpdateRequest request2 = new MemberInfoUpdateRequest("원석", "http://example.com/photo.jpg");
 
 		entityManager.flush();
 		entityManager.clear();
 
-		assertThatThrownBy(() -> memberUpdater.updateInfo(other.getId(), request2))
+		assertThatThrownBy(() -> memberUpdater.updateInfo(other.getId(), request2.nickname(), request2.imageUrl()))
 			.isInstanceOfSatisfying(BusinessException.class, e ->
 				assertThat(e.getErrorCode())
 					.isEqualTo(MemberErrorCode.MEMBER_NICKNAME_ALREADY_EXISTS)

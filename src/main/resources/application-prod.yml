@@ -1,0 +1,6 @@
+cloud:
+  aws:
+    s3:
+      region: ${AWS_REGION}
+      bucket: ${MEDIA_S3_BUCKET}
+      public-base-url: ${MEDIA_PUBLIC_BASE_URL}

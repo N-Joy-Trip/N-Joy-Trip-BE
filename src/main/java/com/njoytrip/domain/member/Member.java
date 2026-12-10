@@ -1,14 +1,14 @@
 package com.njoytrip.domain.member;
 
 import static java.util.Objects.*;
-import static org.springframework.util.Assert.*;
 
 import com.njoytrip.domain.BaseEntity;
 import com.njoytrip.domain.common.DomainException;
 import com.njoytrip.domain.member.enums.MemberRole;
 import com.njoytrip.domain.member.enums.MemberStatus;
-import com.njoytrip.domain.member.exception.MemberDomainErrorCode;
+import com.njoytrip.domain.common.Image;
 
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
@@ -37,6 +37,13 @@ public class Member extends BaseEntity {
 
 	@Embedded
 	private OAuthIdentity oauthIdentity;
+
+	@Embedded
+	@AttributeOverride(
+		name = "url",
+		column = @Column(name = "profile_image_url", length = 2048)
+	)
+	private Image image;
 
 	@Embedded
 	private Nickname nickname;
@@ -74,12 +81,17 @@ public class Member extends BaseEntity {
 		this.status = MemberStatus.DEACTIVATED;
 	}
 
-	public void updateInfo(Nickname nickname) {
+	public void updateInfo(Nickname nickname, Image image) {
 		if (status != MemberStatus.ACTIVATED) {
 			throw new DomainException(MemberDomainErrorCode.MEMBER_STATUS_INVALID);
 		}
 
+		this.image = image;
 		this.nickname = requireNonNull(nickname);
+	}
+
+	public boolean isActive() {
+		return this.status == MemberStatus.ACTIVATED;
 	}
 
 }

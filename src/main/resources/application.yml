@@ -1,6 +1,8 @@
 spring:
   application:
     name: N-Joy-Trip
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE}
   jpa:
     hibernate:
       ddl-auto: validate

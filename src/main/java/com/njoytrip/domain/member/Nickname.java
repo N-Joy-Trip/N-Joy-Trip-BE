@@ -3,7 +3,6 @@ package com.njoytrip.domain.member;
 import java.util.regex.Pattern;
 
 import com.njoytrip.domain.common.DomainException;
-import com.njoytrip.domain.member.exception.MemberDomainErrorCode;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;

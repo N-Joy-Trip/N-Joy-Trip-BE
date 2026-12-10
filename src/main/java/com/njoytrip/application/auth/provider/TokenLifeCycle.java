@@ -7,7 +7,8 @@ public interface TokenLifeCycle {
 
 	TokenPair completeOnboarding(String providerId, String nickname);
 
-	TokenPair reissue(String refreshToken);
+	TokenPair reissue(String accessToken, String refreshToken);
 
 	void logout(String accessToken, String refreshToken);
+
 }

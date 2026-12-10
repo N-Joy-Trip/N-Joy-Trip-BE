@@ -59,8 +59,12 @@ public class TokenModifyService implements TokenLifeCycle {
 	}
 
 	@Override
-	public TokenPair reissue(String refreshToken) {
+	public TokenPair reissue(String accessToken, String refreshToken) {
 		TokenClaims claims = tokenFinder.verifyRefreshToken(refreshToken);
+		TokenClaims accessClaims = validAccessClaims(accessToken);
+		if (accessClaims != null) {
+			validateSameLogin(accessClaims, claims);
+		}
 		Instant refreshExpiresAt = Instant.now().plus(refreshTtl);
 		Instant accessExpiresAt = Instant.now().plus(accessTtl);
 
@@ -69,13 +73,15 @@ public class TokenModifyService implements TokenLifeCycle {
 		RefreshToken replacement =
 			createRefreshToken(claims.loginId(), claims.memberId(), refreshExpiresAt, tokenPair);
 
+		if (accessClaims != null) {
+			blacklistUntil(accessClaims.tokenId(), accessClaims.expiresAt());
+		}
 		if (!refreshTokenRepository.replaceIfMatches(
 			claims.loginId(), tokenEncoder.encode(refreshToken), replacement)) {
 			throw new BusinessException(TokenErrorCode.TOKEN_UNAUTHORIZED);
 		}
 		return tokenPair;
 	}
-
 	private TokenPair createTokenPair(
 		UUID loginId, Long memberId, Instant accessExpiresAt, Instant refreshExpiresAt
 	) {
@@ -101,8 +107,10 @@ public class TokenModifyService implements TokenLifeCycle {
 		blacklistUntil(refreshClaims.tokenId(), refreshClaims.expiresAt());
 		refreshTokenRepository.deleteByLoginId(refreshClaims.loginId());
 	}
-
 	private TokenClaims validAccessClaims(String accessToken) {
+		if (accessToken == null) {
+			return null;
+		}
 		try {
 			return tokenFinder.verifyAccessToken(accessToken);
 		} catch (BusinessException exception) {

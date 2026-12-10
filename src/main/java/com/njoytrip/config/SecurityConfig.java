@@ -20,6 +20,7 @@ import com.njoytrip.adapter.security.SecurityErrorHandler;
 import com.njoytrip.adapter.security.PublicApiRequestMatcher;
 import com.njoytrip.adapter.security.oauth.GoogleLoginSuccessHandler;
 import com.njoytrip.adapter.security.token.JwtAuthenticationFilter;
+import com.njoytrip.adapter.security.token.TokenLogoutHandler;
 
 @Configuration
 @EnableWebSecurity
@@ -32,6 +33,7 @@ public class SecurityConfig {
 	public SecurityFilterChain filterChain(HttpSecurity http,
 		GoogleLoginSuccessHandler googleLoginSuccessHandler,
 		JwtAuthenticationFilter jwtAuthenticationFilter,
+		TokenLogoutHandler tokenLogoutHandler,
 			PublicApiRequestMatcher publicApiRequestMatcher,
 		SecurityErrorHandler securityErrorHandler) throws Exception {
 
@@ -47,6 +49,10 @@ public class SecurityConfig {
 				.successHandler(googleLoginSuccessHandler)
 				.failureHandler((request, response, exception) ->
 					response.sendRedirect(frontendOrigin + "/login?error=oauth"))
+			)
+			.logout(logout -> logout
+				.logoutUrl("/api/auth/logout")
+				.logoutSuccessHandler(tokenLogoutHandler)
 			)
 			.exceptionHandling(exceptions -> exceptions
 				.authenticationEntryPoint(securityErrorHandler)

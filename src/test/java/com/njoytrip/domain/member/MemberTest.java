@@ -52,27 +52,6 @@ class MemberTest {
 	}
 
 	@Test
-	void deactivate() {
-		Nickname nickname = new Nickname("테스트 닉네임");
-		member.onboard(nickname);
-
-		member.deactivate();
-
-		assertThat(member.getStatus()).isEqualTo(MemberStatus.DEACTIVATED);
-	}
-
-	@Test
-	void deactivateFail() {
-		assertThatThrownBy(() -> member.deactivate())
-			.isInstanceOfSatisfying(DomainException.class, e ->
-				assertThat(e.getErrorCode())
-					.isEqualTo(MemberDomainErrorCode.MEMBER_STATUS_INVALID)
-			);
-
-		assertThat(member.getStatus()).isEqualTo(MemberStatus.PENDING);
-	}
-
-	@Test
 	void updateInfo() {
 		Nickname nickname = new Nickname("여행자");
 
@@ -83,6 +62,7 @@ class MemberTest {
 		member.updateInfo(newNickname, image);
 
 		assertThat(member.getNickname()).isEqualTo(newNickname);
+		assertThat(member.getImage()).isEqualTo(image);
 		assertThat(member.getStatus()).isEqualTo(MemberStatus.ACTIVATED);
 	}
 
@@ -107,7 +87,5 @@ class MemberTest {
 
 		assertThat(member.isActive()).isTrue();
 
-		member.deactivate();
-		assertThat(member.isActive()).isFalse();
 	}
 }

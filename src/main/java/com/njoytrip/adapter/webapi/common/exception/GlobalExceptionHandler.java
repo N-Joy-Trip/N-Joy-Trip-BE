@@ -17,9 +17,6 @@ import com.njoytrip.application.common.ErrorCode;
 import com.njoytrip.domain.common.DomainErrorCode;
 import com.njoytrip.domain.common.DomainException;
 
-import lombok.extern.slf4j.Slf4j;
-
-@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
@@ -43,7 +40,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	) {
 		ErrorResponse response;
 		if (status.is5xxServerError()) {
-			log.error("MVC 요청 처리 중 서버 오류", e);
 			response = ErrorResponse.from(CommonErrorCode.INTERNAL_SERVER_ERROR);
 		} else {
 			response = switch (status.value()) {
@@ -61,7 +57,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
-		log.error("예상하지 못한 서버 오류", e);
 		return respond(CommonErrorCode.INTERNAL_SERVER_ERROR);
 	}
 

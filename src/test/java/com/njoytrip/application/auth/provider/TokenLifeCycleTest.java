@@ -153,10 +153,6 @@ class TokenLifeCycleTest {
 
 	@Test
 	void logoutInvalidRefreshToken() {
-		UUID loginId = UUID.randomUUID();
-		TokenClaims access = new TokenClaims(loginId, 1L, UUID.randomUUID(),
-			Instant.now().plusSeconds(30));
-		given(tokenFinder.verifyAccessToken("access")).willReturn(access);
 		given(tokenFinder.verifyRefreshToken("refresh"))
 			.willThrow(new BusinessException(TokenErrorCode.TOKEN_UNAUTHORIZED));
 
@@ -209,6 +205,22 @@ class TokenLifeCycleTest {
 		given(tokenFinder.verifyRefreshToken("refresh")).willReturn(refresh);
 
 		service.logout("access", "refresh");
+
+		then(blackListRepository).should().save(eq(refresh.tokenId()), any());
+		then(blackListRepository).shouldHaveNoMoreInteractions();
+		then(refreshTokenRepository).should().deleteByLoginId(loginId);
+	}
+
+	@Test
+	void logoutWithExpiredAccessToken() {
+		UUID loginId = UUID.randomUUID();
+		TokenClaims refresh = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		given(tokenFinder.verifyRefreshToken("refresh")).willReturn(refresh);
+		given(tokenFinder.verifyAccessToken("expired"))
+			.willThrow(new BusinessException(TokenErrorCode.TOKEN_UNAUTHORIZED));
+
+		service.logout("expired", "refresh");
 
 		then(blackListRepository).should().save(eq(refresh.tokenId()), any());
 		then(blackListRepository).shouldHaveNoMoreInteractions();

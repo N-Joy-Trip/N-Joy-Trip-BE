@@ -78,13 +78,24 @@ public class TokenModifyService implements TokenLifeCycle {
 
 	@Override
 	public void logout(String accessToken, String refreshToken) {
-		TokenClaims accessClaims = tokenFinder.verifyAccessToken(accessToken);
 		TokenClaims refreshClaims = tokenFinder.verifyRefreshToken(refreshToken);
-		validateSameLogin(accessClaims, refreshClaims);
+		TokenClaims accessClaims = validAccessClaims(accessToken);
+		if (accessClaims != null) {
+			validateSameLogin(accessClaims, refreshClaims);
+			blacklistUntil(accessClaims.tokenId(), accessClaims.expiresAt());
+		}
 
-		blacklistUntil(accessClaims.tokenId(), accessClaims.expiresAt());
 		blacklistUntil(refreshClaims.tokenId(), refreshClaims.expiresAt());
 		refreshTokenRepository.deleteByLoginId(refreshClaims.loginId());
+	}
+
+	private TokenClaims validAccessClaims(String accessToken) {
+		try {
+			return tokenFinder.verifyAccessToken(accessToken);
+		} catch (BusinessException exception) {
+			// Access Token이 만료됐어도 Refresh Token으로 로그아웃한다.
+			return null;
+		}
 	}
 
 	private void validateSameLogin(TokenClaims accessClaims, TokenClaims refreshClaims) {

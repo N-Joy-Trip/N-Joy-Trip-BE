@@ -5,6 +5,12 @@ spring:
     hibernate:
       ddl-auto: create-drop
 
+auth:
+  token:
+    jwt-secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    access-ttl: 30m
+    refresh-ttl: 14d
+
 cloud:
   aws:
     s3:

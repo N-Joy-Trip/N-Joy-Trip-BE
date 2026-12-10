@@ -1,3 +1,22 @@
 spring:
+  application:
+    name: N-Joy-Trip
   profiles:
     active: ${SPRING_PROFILES_ACTIVE}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+
+auth:
+  token:
+    jwt-secret-key: ${JWT_SECRET_KEY}
+    access-ttl: 30m
+    refresh-ttl: 14d

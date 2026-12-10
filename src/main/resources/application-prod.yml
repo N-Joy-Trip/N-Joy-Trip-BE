@@ -1,18 +1,3 @@
-spring:
-  application:
-    name: N-Joy-Trip
-  jpa:
-    hibernate:
-      ddl-auto: validate
-  flyway:
-    locations: classpath:db/migration
-    baseline-on-migrate: false
-
-springdoc:
-  swagger-ui:
-    path: /swagger-ui.html
-    disable-swagger-default-url: true
-
 cloud:
   aws:
     s3:

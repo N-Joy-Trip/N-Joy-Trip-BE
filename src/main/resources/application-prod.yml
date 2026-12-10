@@ -4,3 +4,7 @@ cloud:
       region: ${AWS_REGION}
       bucket: ${MEDIA_S3_BUCKET}
       public-base-url: ${MEDIA_PUBLIC_BASE_URL}
+auth:
+  redirect-home: ${AUTH_REDIRECT_HOME}
+  redirect-onboarding: ${AUTH_REDIRECT_ONBOARDING}
+  frontend-origin: ${AUTH_FRONTEND_ORIGIN}

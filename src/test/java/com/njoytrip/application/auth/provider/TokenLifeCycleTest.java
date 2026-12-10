@@ -26,6 +26,11 @@ import com.njoytrip.application.auth.required.TokenEncoder;
 import com.njoytrip.application.auth.required.TokenManager;
 import com.njoytrip.application.auth.provider.TokenFinder;
 import com.njoytrip.application.common.BusinessException;
+import com.njoytrip.application.member.provider.MemberLifeCycle;
+import com.njoytrip.domain.member.Member;
+import com.njoytrip.domain.member.OAuthIdentity;
+import com.njoytrip.domain.member.enums.Provider;
+import static org.mockito.Mockito.mock;
 
 @ExtendWith(MockitoExtension.class)
 class TokenLifeCycleTest {
@@ -45,6 +50,10 @@ class TokenLifeCycleTest {
 	@Mock
 	private TokenFinder tokenFinder;
 
+	@Mock
+	private MemberLifeCycle memberLifeCycle;
+
+
 	@InjectMocks
 	private TokenModifyService service;
 
@@ -52,6 +61,21 @@ class TokenLifeCycleTest {
 	void setUp() {
 		ReflectionTestUtils.setField(service, "accessTtl", Duration.ofMinutes(30));
 		ReflectionTestUtils.setField(service, "refreshTtl", Duration.ofDays(14));
+	}
+
+	@Test
+	void completeOnboarding() {
+		OAuthIdentity identity = new OAuthIdentity(Provider.GOOGLE, "google-subject");
+		Member member = mock(Member.class);
+		given(memberLifeCycle.register(identity, "여행자")).willReturn(member);
+		given(member.getId()).willReturn(1L);
+		given(tokenManager.issueAccessToken(any(), eq(1L), any())).willReturn("access");
+		given(tokenManager.issueRefreshToken(any(), eq(1L), any())).willReturn("refresh");
+		given(tokenEncoder.encode("refresh")).willReturn("hash");
+
+		assertThat(service.completeOnboarding("google-subject", "여행자"))
+			.isEqualTo(new TokenPair("access", "refresh"));
+		then(refreshTokenRepository).should().save(any());
 	}
 
 	@Test
@@ -99,7 +123,7 @@ class TokenLifeCycleTest {
 		given(refreshTokenRepository.replaceIfMatches(eq(loginId), eq("old-hash"), any()))
 			.willReturn(true);
 
-		TokenPair result = service.reissue("old-refresh");
+		TokenPair result = service.reissue(null, "old-refresh");
 
 		assertThat(result).isEqualTo(new TokenPair("new-access", "new-refresh"));
 		ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
@@ -107,6 +131,42 @@ class TokenLifeCycleTest {
 			.replaceIfMatches(eq(loginId), eq("old-hash"), captor.capture());
 		assertThat(captor.getValue().tokenHash()).isEqualTo("new-hash");
 		assertThat(captor.getValue().expiresAt()).isAfter(Instant.now());
+	}
+
+	@Test
+	void reissueBlacklistsPreviousAccess() {
+		UUID loginId = UUID.randomUUID();
+		TokenClaims refresh = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		TokenClaims access = new TokenClaims(loginId, 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(30));
+		given(tokenFinder.verifyRefreshToken("old-refresh")).willReturn(refresh);
+		given(tokenFinder.verifyAccessToken("old-access")).willReturn(access);
+		given(tokenManager.issueAccessToken(eq(loginId), eq(1L), any())).willReturn("new-access");
+		given(tokenManager.issueRefreshToken(eq(loginId), eq(1L), any())).willReturn("new-refresh");
+		given(tokenEncoder.encode("old-refresh")).willReturn("old-hash");
+		given(tokenEncoder.encode("new-refresh")).willReturn("new-hash");
+		given(refreshTokenRepository.replaceIfMatches(eq(loginId), eq("old-hash"), any()))
+			.willReturn(true);
+
+		service.reissue("old-access", "old-refresh");
+
+		then(blackListRepository).should().save(eq(access.tokenId()), any());
+	}
+
+	@Test
+	void reissueRejectsDifferentLogin() {
+		TokenClaims refresh = new TokenClaims(UUID.randomUUID(), 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(60));
+		TokenClaims access = new TokenClaims(UUID.randomUUID(), 1L, UUID.randomUUID(),
+			Instant.now().plusSeconds(30));
+		given(tokenFinder.verifyRefreshToken("old-refresh")).willReturn(refresh);
+		given(tokenFinder.verifyAccessToken("old-access")).willReturn(access);
+
+		assertThatThrownBy(() -> service.reissue("old-access", "old-refresh"))
+			.isInstanceOf(BusinessException.class);
+		then(blackListRepository).shouldHaveNoInteractions();
+		then(refreshTokenRepository).shouldHaveNoInteractions();
 	}
 
 	@Test
@@ -122,9 +182,10 @@ class TokenLifeCycleTest {
 		given(tokenEncoder.encode("old-refresh")).willReturn("old-hash");
 		given(tokenEncoder.encode("new-refresh")).willReturn("new-hash");
 
-		assertThatThrownBy(() -> service.reissue("old-refresh"))
+		assertThatThrownBy(() -> service.reissue(null, "old-refresh"))
 			.isInstanceOf(BusinessException.class);
 	}
+
 
 	@Test
 	void logout() {
@@ -226,4 +287,5 @@ class TokenLifeCycleTest {
 		then(blackListRepository).shouldHaveNoMoreInteractions();
 		then(refreshTokenRepository).should().deleteByLoginId(loginId);
 	}
+
 }

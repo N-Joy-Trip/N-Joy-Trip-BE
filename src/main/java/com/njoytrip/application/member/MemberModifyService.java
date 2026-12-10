@@ -12,12 +12,12 @@ import com.njoytrip.application.member.required.MemberRepository;
 import com.njoytrip.domain.common.Image;
 import com.njoytrip.domain.member.Member;
 import com.njoytrip.domain.member.Nickname;
+import com.njoytrip.domain.member.OAuthIdentity;
 
 import lombok.RequiredArgsConstructor;
 
 @Service
 @Validated
-@Transactional
 @RequiredArgsConstructor
 public class MemberModifyService implements MemberLifeCycle, MemberUpdater {
 
@@ -25,24 +25,19 @@ public class MemberModifyService implements MemberLifeCycle, MemberUpdater {
 	private final MemberFinder memberFinder;
 
 	@Override
-	public Member onboard(Long memberId, String nicknameValue) {
+	@Transactional
+	public Member register(OAuthIdentity oAuthIdentity, String nicknameValue) {
 		Nickname nickname = new Nickname(nicknameValue);
 		validateNicknameChange(nickname);
-		Member member = memberFinder.findById(memberId);
+		Member member = memberRepository.findByOauthIdentity(oAuthIdentity)
+			.orElseGet(() -> Member.register(oAuthIdentity));
 
 		member.onboard(nickname);
 		return memberRepository.save(member);
 	}
 
 	@Override
-	public void deactivate(Long memberId) {
-		Member member = memberFinder.findById(memberId);
-
-		member.deactivate();
-		memberRepository.save(member);
-	}
-
-	@Override
+	@Transactional
 	public Member updateInfo(Long memberId, String nicknameValue, String imageUrl) {
 		Member member = memberFinder.findById(memberId);
 

@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.njoytrip.application.auth.provider.TokenFinder;
 import com.njoytrip.application.auth.provider.TokenLifeCycle;
@@ -14,6 +15,10 @@ import com.njoytrip.application.auth.required.RefreshTokenRepository;
 import com.njoytrip.application.auth.required.TokenEncoder;
 import com.njoytrip.application.auth.required.TokenManager;
 import com.njoytrip.application.common.BusinessException;
+import com.njoytrip.application.member.provider.MemberLifeCycle;
+import com.njoytrip.domain.member.Member;
+import com.njoytrip.domain.member.OAuthIdentity;
+import com.njoytrip.domain.member.enums.Provider;
 
 import lombok.RequiredArgsConstructor;
 
@@ -32,6 +37,14 @@ public class TokenModifyService implements TokenLifeCycle {
 	private final TokenEncoder tokenEncoder;
 	private final TokenManager tokenManager;
 	private final TokenFinder tokenFinder;
+	private final MemberLifeCycle memberLifeCycle;
+
+	@Override
+	@Transactional
+	public TokenPair completeOnboarding(String providerId, String nickname) {
+		Member member = memberLifeCycle.register(new OAuthIdentity(Provider.GOOGLE, providerId), nickname);
+		return issue(member.getId());
+	}
 
 	@Override
 	public TokenPair issue(Long memberId) {

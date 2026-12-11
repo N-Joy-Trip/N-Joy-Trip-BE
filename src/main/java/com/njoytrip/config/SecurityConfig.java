@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -29,18 +30,22 @@ public class SecurityConfig {
 	@Value("${auth.frontend-origin}")
 	private String frontendOrigin;
 
+	@Value("${auth.frontend-origin-www:}")
+	private String frontendOriginWww;
+
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity http,
 		GoogleLoginSuccessHandler googleLoginSuccessHandler,
 		JwtAuthenticationFilter jwtAuthenticationFilter,
 		TokenLogoutHandler tokenLogoutHandler,
-			PublicApiRequestMatcher publicApiRequestMatcher,
+		PublicApiRequestMatcher publicApiRequestMatcher,
 		SecurityErrorHandler securityErrorHandler) throws Exception {
 
 		http
 			.authorizeHttpRequests(authorize -> authorize
+				.requestMatchers("/actuator/health").permitAll()
 				.requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
-					.requestMatchers(publicApiRequestMatcher).permitAll()
+				.requestMatchers(publicApiRequestMatcher).permitAll()
 				.anyRequest().authenticated()
 			)
 			.csrf(CsrfConfigurer::spa)
@@ -75,7 +80,10 @@ public class SecurityConfig {
 	@Bean
 	CorsConfigurationSource corsConfigurationSource() {
 		CorsConfiguration cors = new CorsConfiguration();
-		cors.setAllowedOrigins(List.of(frontendOrigin));
+		cors.addAllowedOrigin(frontendOrigin);
+		if (StringUtils.hasText(frontendOriginWww)) {
+			cors.addAllowedOrigin(frontendOriginWww);
+		}
 		cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
 		cors.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN"));
 		cors.setAllowCredentials(true);

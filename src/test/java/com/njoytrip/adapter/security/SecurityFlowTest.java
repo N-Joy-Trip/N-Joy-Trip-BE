@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -33,6 +34,7 @@ import com.njoytrip.adapter.security.oauth.GoogleLoginSuccessHandler;
 import com.njoytrip.application.auth.TokenPair;
 
 import jakarta.servlet.http.Cookie;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
 class SecurityFlowTest {
@@ -78,6 +80,23 @@ class SecurityFlowTest {
 			.perform(get("/api/auth/csrf"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.token").isNotEmpty());
+	}
+
+	@Test
+	void csrfResponseTokenCanAuthorizeRequest() throws Exception {
+		MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+		var csrfResponse = mvc.perform(get("/api/auth/csrf"))
+			.andExpect(status().isOk())
+			.andReturn().getResponse();
+		String token = JsonMapper.builder().build()
+			.readTree(csrfResponse.getContentAsString()).get("token").asText();
+
+		mvc.perform(post("/api/members/onboarding")
+				.cookie(csrfResponse.getCookies())
+				.header("X-XSRF-TOKEN", token)
+				.contentType("application/json")
+				.content("{\"nickname\":\"여행자\"}"))
+			.andExpect(status().isUnauthorized());
 	}
 
 	@Test

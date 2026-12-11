@@ -12,33 +12,21 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/trips")
 public class TripApi {
-    private static final String BEARER_PREFIX = "Bearer ";
-
     private final TripCreator tripCreator;
-    private final TokenFinder tokenFinder;
 
     @PostMapping
     public ResponseEntity<TripCreateResponse> create(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @AuthenticationPrincipal Long memberId,
             @RequestBody TripCreateRequest request
     ) {
-        Long memberId = resolveMemberId(authorization);
         Trip trip = tripCreator.create(memberId, request.title(), request.startDate(), request.endDate());
-
         return ResponseEntity.status(HttpStatus.CREATED).body(TripMapper.toCreateResponse(trip));
-    }
-
-    private Long resolveMemberId(String authorization) {
-        if (authorization == null || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
-            throw new BusinessException(TokenErrorCode.TOKEN_UNAUTHORIZED);
-        }
-        String token = authorization.substring(BEARER_PREFIX.length()).strip();
-        return tokenFinder.verifyAccessToken(token).memberId();
     }
 }

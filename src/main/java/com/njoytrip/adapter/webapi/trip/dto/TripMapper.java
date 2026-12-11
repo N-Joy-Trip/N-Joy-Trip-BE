@@ -8,6 +8,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TripMapper {
     public static TripCreateResponse toCreateResponse(Trip trip) {
-        return new TripCreateResponse(trip.getId(), trip.getTitle(), trip.getStartDate(), trip.getEndDate());
+        return new TripCreateResponse(trip.getId());
     }
 }

@@ -9,7 +9,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
+import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.util.StringUtils;
@@ -48,7 +48,8 @@ public class SecurityConfig {
 				.requestMatchers(publicApiRequestMatcher).permitAll()
 				.anyRequest().authenticated()
 			)
-			.csrf(CsrfConfigurer::spa)
+			.csrf(csrf -> csrf.spa()
+				.csrfTokenRequestHandler(new XorCsrfTokenRequestAttributeHandler()))
 			.cors(Customizer.withDefaults())
 			.oauth2Login(oauth2 -> oauth2
 				.successHandler(googleLoginSuccessHandler)

@@ -21,5 +21,18 @@ services:
     volumes:
       - redis-data:/data
 
+  localstack:
+    image: localstack/localstack:3.8.1
+    container_name: njoytrip-localstack
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      SERVICES: s3
+      PERSISTENCE: "1"
+      AWS_DEFAULT_REGION: ${AWS_REGION:-ap-northeast-2}
+    volumes:
+      - localstack-data:/var/lib/localstack
+
 volumes:
   redis-data:
+  localstack-data:

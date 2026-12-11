@@ -34,25 +34,28 @@ class TokenApiTest {
 	@BeforeEach
 	void setUp() {
 		ReflectionTestUtils.setField(tokenApi, "refreshTtl", Duration.ofDays(14));
+		ReflectionTestUtils.setField(tokenApi, "accessTtl", Duration.ofMinutes(30));
 	}
 
 	@Test
 	void reissue() {
-		given(tokenLifeCycle.reissue("old-refresh"))
+		given(tokenLifeCycle.reissue("old-access", "old-refresh"))
 			.willReturn(new TokenPair("new-access", "new-refresh"));
 
-		ResponseEntity<Void> response = tokenApi.reissue("old-refresh");
+		ResponseEntity<Void> response = tokenApi.reissue("old-access", "old-refresh");
 
-		assertThat(response.getHeaders().getFirst(HttpHeaders.AUTHORIZATION))
-			.isEqualTo("Bearer new-access");
-		assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE))
-			.contains("refreshToken=new-refresh", "HttpOnly", "Secure", "SameSite=Lax");
+		assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE))
+			.anySatisfy(cookie -> assertThat(cookie)
+				.contains("accessToken=new-access", "HttpOnly", "Secure", "SameSite=Strict", "Path=/"))
+			.anySatisfy(cookie -> assertThat(cookie)
+				.contains("refreshToken=new-refresh", "HttpOnly", "Secure", "SameSite=Strict", "Path=/api/auth"));
+		assertThat(response.getHeaders().getFirst(HttpHeaders.AUTHORIZATION)).isNull();
 	}
 
 	@Test
 	void reissueRejectsBlankCookie() throws Exception {
 		MockMvcBuilders.standaloneSetup(tokenApi).build()
-			.perform(post("/api/auth/tokens/reissue")
+			.perform(post("/api/auth/reissue")
 				.cookie(new Cookie("refreshToken", " ")))
 			.andExpect(status().isBadRequest());
 	}

@@ -5,3 +5,7 @@ cloud:
       bucket: ${MEDIA_S3_BUCKET:njoytrip-local}
       public-base-url: ${MEDIA_PUBLIC_BASE_URL:}
       endpoint: http://localhost:4566
+auth:
+  redirect-home: http://localhost:5173/
+  redirect-onboarding: http://localhost:5173/onboarding
+  frontend-origin: http://localhost:5173

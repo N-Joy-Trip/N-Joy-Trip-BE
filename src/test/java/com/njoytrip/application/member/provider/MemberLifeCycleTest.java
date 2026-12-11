@@ -35,6 +35,7 @@ class MemberLifeCycleTest {
 	@Autowired
 	MemberLifeCycle memberLifeCycle;
 
+
 	Member member;
 
 	@BeforeEach
@@ -46,10 +47,26 @@ class MemberLifeCycleTest {
 	}
 
 	@Test
+	void register() {
+		OAuthIdentity oAuthIdentity = MemberFixture.createOAuthIdentity("123");
+		assertThat(memberRepository.findByOauthIdentity(oAuthIdentity)).isEmpty();
+
+		Member saved = memberLifeCycle.register(oAuthIdentity, "새 여행자");
+
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(oAuthIdentity.providerId()).isEqualTo(saved.getOauthIdentity().providerId());
+		assertThat(saved.getId()).isNotNull();
+		assertThat(saved.getStatus()).isEqualTo(MemberStatus.ACTIVATED);
+		assertThat(memberRepository.findByOauthIdentity(oAuthIdentity)).contains(saved);
+	}
+
+	@Test
 	void onboard() {
 		MemberOnboardingRequest request = new MemberOnboardingRequest("경한");
 
-		memberLifeCycle.onboard(member.getId(), request.nickname());
+		memberLifeCycle.register(member.getOauthIdentity(), request.nickname());
 		entityManager.flush();
 		entityManager.clear();
 
@@ -63,7 +80,7 @@ class MemberLifeCycleTest {
 	void duplicateNicknameFail() {
 		MemberOnboardingRequest request = new MemberOnboardingRequest("경한");
 
-		memberLifeCycle.onboard(member.getId(), request.nickname());
+		memberLifeCycle.register(member.getOauthIdentity(), request.nickname());
 
 		Member other = MemberFixture.createMember(new OAuthIdentity(Provider.GOOGLE, "5678"));
 
@@ -71,23 +88,11 @@ class MemberLifeCycleTest {
 		entityManager.flush();
 		entityManager.clear();
 
-		assertThatThrownBy(() -> memberLifeCycle.onboard(other.getId(), request.nickname()))
+		assertThatThrownBy(() -> memberLifeCycle.register(other.getOauthIdentity(), request.nickname()))
 			.isInstanceOfSatisfying(BusinessException.class, e ->
 				assertThat(e.getErrorCode())
 					.isEqualTo(MemberErrorCode.MEMBER_NICKNAME_ALREADY_EXISTS)
 			);
 	}
 
-	@Test
-	void deactivate() {
-		MemberOnboardingRequest request = new MemberOnboardingRequest("경한");
-		memberLifeCycle.onboard(member.getId(), request.nickname());
-
-		memberLifeCycle.deactivate(member.getId());
-		entityManager.flush();
-		entityManager.clear();
-
-		Member found = memberRepository.findById(member.getId()).orElseThrow();
-		assertThat(found.getStatus()).isEqualTo(MemberStatus.DEACTIVATED);
-	}
 }

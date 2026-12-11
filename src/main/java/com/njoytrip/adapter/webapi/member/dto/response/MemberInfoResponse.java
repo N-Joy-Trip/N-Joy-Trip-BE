@@ -5,6 +5,7 @@ import com.njoytrip.domain.member.enums.MemberStatus;
 
 public record MemberInfoResponse(
 	Long id,
+	String imageUrl,
 	String nickname,
 	MemberRole role,
 	MemberStatus status

@@ -12,6 +12,7 @@ public final class MemberMapper {
 	public static MemberInfoResponse toInfoResponse(Member member) {
 		return new MemberInfoResponse(
 			member.getId(),
+			member.getImage() == null ? null : member.getImage().url(),
 			member.getNickname() != null ? member.getNickname().value() : null,
 			member.getRole(),
 			member.getStatus()

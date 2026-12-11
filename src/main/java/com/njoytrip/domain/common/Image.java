@@ -8,8 +8,9 @@ import jakarta.persistence.Embeddable;
 @Embeddable
 public record Image(@Column(length = 2048) String url) {
 	private static final Pattern PATTERN = Pattern.compile(
-		"https?://[a-z0-9]+(?:-+[a-z0-9]+)*"
-			+ "(?:\\.[a-z0-9]+(?:-+[a-z0-9]+)*)+"
+		"https?://(?:localhost|[a-z0-9]+(?:-+[a-z0-9]+)*"
+			+ "(?:\\.[a-z0-9]+(?:-+[a-z0-9]+)*)+)"
+			+ "(?::[0-9]+)?"
 			+ "(?:[/?#][^\\s\"'<>]*)?",
 		Pattern.CASE_INSENSITIVE
 	);

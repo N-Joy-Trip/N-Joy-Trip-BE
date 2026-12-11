@@ -1,4 +1,4 @@
-package com.njoytrip.domain.shared;
+package com.njoytrip.domain.common;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -6,9 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import com.njoytrip.domain.common.DomainException;
-import com.njoytrip.domain.common.Image;
 
 class ImageTest {
 	@Test
@@ -19,6 +16,7 @@ class ImageTest {
 	@ParameterizedTest
 	@ValueSource(strings = {
 		"http://example.com/photo.jpg",
+		"http://localhost:4566/njoytrip-local/profile.webp",
 		"https://cdn.example.com/my-photo.webp",
 		"https://cdn.example.com/photo.jpg?w=300&quality=80",
 		"https://example.com?id=123",

@@ -10,14 +10,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.njoytrip.NJoyTripTestConfiguration;
-import com.njoytrip.adapter.webapi.member.dto.request.MemberInfoUpdateRequest;
 import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.application.member.MemberErrorCode;
 import com.njoytrip.application.member.required.MemberRepository;
 import com.njoytrip.domain.member.Member;
 import com.njoytrip.domain.member.MemberFixture;
 import com.njoytrip.domain.member.OAuthIdentity;
-import com.njoytrip.domain.member.enums.MemberStatus;
 
 import jakarta.persistence.EntityManager;
 
@@ -42,50 +40,56 @@ class MemberUpdaterTest {
 	void setUp() {
 		member = MemberFixture.createMember();
 		memberRepository.save(member);
-		memberLifeCycle.onboard(member.getId(), "원석");
+		memberLifeCycle.register(member.getOauthIdentity(), "원석");
 		entityManager.flush();
 		entityManager.clear();
 	}
 
 	@Test
-	void updateInfo() {
-		MemberInfoUpdateRequest request = new MemberInfoUpdateRequest("경한", "http://example.com/photo.jpg");
+	void updateNicknameAndImage() {
+		memberUpdater.updateInfo(member.getId(), "경한", "http://example.com/photo.jpg");
 
-		memberUpdater.updateInfo(member.getId(), request.nickname(), request.imageUrl());
-		entityManager.flush();
-		entityManager.clear();
+		Member found = reloadMember();
+		assertThat(found.getNickname().value()).isEqualTo("경한");
+		assertThat(found.getImage().url()).isEqualTo("http://example.com/photo.jpg");
+	}
 
-		Member found = memberRepository.findById(member.getId()).orElseThrow();
+	@Test
+	void keepImageWhenUrlIsNull() {
+		memberUpdater.updateInfo(member.getId(), "원석", "http://example.com/old.jpg");
+		memberUpdater.updateInfo(member.getId(), "경한", null);
 
-		assertThat(found.getNickname().value()).isEqualTo(request.nickname());
-		assertThat(found.getImage().url()).isEqualTo(request.imageUrl());
-		assertThat(found.getStatus()).isEqualTo(MemberStatus.ACTIVATED);
+		Member found = reloadMember();
+		assertThat(found.getNickname().value()).isEqualTo("경한");
+		assertThat(found.getImage().url()).isEqualTo("http://example.com/old.jpg");
+	}
+
+	@Test
+	void updateImageWithSameNickname() {
+		memberUpdater.updateInfo(member.getId(), "원석", "http://example.com/photo.jpg");
+
+		Member found = reloadMember();
+		assertThat(found.getNickname().value()).isEqualTo("원석");
+		assertThat(found.getImage().url()).isEqualTo("http://example.com/photo.jpg");
 	}
 
 	@Test
 	void duplicateNicknameFail() {
-		MemberInfoUpdateRequest request1 = new MemberInfoUpdateRequest("원석", "http://example.com/photo.jpg");
-
-		assertThatThrownBy(() -> memberUpdater.updateInfo(member.getId(), request1.nickname(), request1.imageUrl()))
-			.isInstanceOfSatisfying(BusinessException.class, e ->
-				assertThat(e.getErrorCode())
-					.isEqualTo(MemberErrorCode.MEMBER_NICKNAME_UNCHANGED)
-			);
-
 		OAuthIdentity oAuthIdentity = MemberFixture.createOAuthIdentity("구글id");
 		Member other = MemberFixture.createMember(oAuthIdentity);
 		memberRepository.save(other);
-		memberLifeCycle.onboard(other.getId(), "경한");
-
-		MemberInfoUpdateRequest request2 = new MemberInfoUpdateRequest("원석", "http://example.com/photo.jpg");
-
+		memberLifeCycle.register(other.getOauthIdentity(), "경한");
 		entityManager.flush();
 		entityManager.clear();
 
-		assertThatThrownBy(() -> memberUpdater.updateInfo(other.getId(), request2.nickname(), request2.imageUrl()))
+		assertThatThrownBy(() -> memberUpdater.updateInfo(other.getId(), "원석", "http://example.com/photo.jpg"))
 			.isInstanceOfSatisfying(BusinessException.class, e ->
-				assertThat(e.getErrorCode())
-					.isEqualTo(MemberErrorCode.MEMBER_NICKNAME_ALREADY_EXISTS)
-			);
+				assertThat(e.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NICKNAME_ALREADY_EXISTS));
+	}
+
+	private Member reloadMember() {
+		entityManager.flush();
+		entityManager.clear();
+		return memberRepository.findById(member.getId()).orElseThrow();
 	}
 }

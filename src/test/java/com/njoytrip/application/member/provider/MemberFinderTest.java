@@ -14,6 +14,8 @@ import com.njoytrip.application.member.MemberErrorCode;
 import com.njoytrip.application.member.required.MemberRepository;
 import com.njoytrip.domain.member.Member;
 import com.njoytrip.domain.member.MemberFixture;
+import com.njoytrip.domain.member.OAuthIdentity;
+import com.njoytrip.domain.member.enums.Provider;
 
 import jakarta.persistence.EntityManager;
 
@@ -50,6 +52,26 @@ class MemberFinderTest {
 				assertThat(e.getErrorCode())
 					.isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND)
 			);
+	}
+
+	@Test
+	void findByOAuthIdentity() {
+		Member member = MemberFixture.createMember();
+		memberRepository.save(member);
+
+		entityManager.flush();
+		entityManager.clear();
+
+		Member found = memberFinder.findByOAuthIdentity(member.getOauthIdentity());
+		assertThat(found).isNotNull();
+		assertThat(found.getId()).isEqualTo(member.getId());
+	}
+
+	@Test
+	void findByOAuthIdentityFail() {
+		OAuthIdentity oAuthIdentity = MemberFixture.createOAuthIdentity("missing");
+
+		assertThat(memberFinder.findByOAuthIdentity(oAuthIdentity)).isNull();
 	}
 
 }

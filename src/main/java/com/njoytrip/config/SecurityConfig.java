@@ -1,0 +1,87 @@
+package com.njoytrip.config;
+
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import com.njoytrip.adapter.security.SecurityErrorHandler;
+import com.njoytrip.adapter.security.PublicApiRequestMatcher;
+import com.njoytrip.adapter.security.oauth.GoogleLoginSuccessHandler;
+import com.njoytrip.adapter.security.token.JwtAuthenticationFilter;
+import com.njoytrip.adapter.security.token.TokenLogoutHandler;
+
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+	@Value("${auth.frontend-origin}")
+	private String frontendOrigin;
+
+	@Bean
+	public SecurityFilterChain filterChain(HttpSecurity http,
+		GoogleLoginSuccessHandler googleLoginSuccessHandler,
+		JwtAuthenticationFilter jwtAuthenticationFilter,
+		TokenLogoutHandler tokenLogoutHandler,
+			PublicApiRequestMatcher publicApiRequestMatcher,
+		SecurityErrorHandler securityErrorHandler) throws Exception {
+
+		http
+			.authorizeHttpRequests(authorize -> authorize
+				.requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
+					.requestMatchers(publicApiRequestMatcher).permitAll()
+				.anyRequest().authenticated()
+			)
+			.csrf(CsrfConfigurer::spa)
+			.cors(Customizer.withDefaults())
+			.oauth2Login(oauth2 -> oauth2
+				.successHandler(googleLoginSuccessHandler)
+				.failureHandler((request, response, exception) ->
+					response.sendRedirect(frontendOrigin + "/login?error=oauth"))
+			)
+			.logout(logout -> logout
+				.logoutUrl("/api/auth/logout")
+				.logoutSuccessHandler(tokenLogoutHandler)
+			)
+			.exceptionHandling(exceptions -> exceptions
+				.authenticationEntryPoint(securityErrorHandler)
+				.accessDeniedHandler(securityErrorHandler)
+			)
+			.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+		return http.build();
+	}
+
+	@Bean
+	public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(
+		JwtAuthenticationFilter jwtAuthenticationFilter) {
+		FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>();
+		registration.setFilter(jwtAuthenticationFilter);
+		registration.setEnabled(false);
+		return registration;
+	}
+
+	@Bean
+	CorsConfigurationSource corsConfigurationSource() {
+		CorsConfiguration cors = new CorsConfiguration();
+		cors.setAllowedOrigins(List.of(frontendOrigin));
+		cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
+		cors.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN"));
+		cors.setAllowCredentials(true);
+
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+		source.registerCorsConfiguration("/**", cors);
+		return source;
+	}
+}

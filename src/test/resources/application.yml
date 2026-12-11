@@ -1,4 +1,11 @@
 spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: test-client-id
+            client-secret: test-client-secret
   flyway:
     enabled: false
   jpa:
@@ -6,10 +13,16 @@ spring:
       ddl-auto: create-drop
 
 auth:
+  redirect-home: http://localhost:5173/
+  redirect-onboarding: http://localhost:5173/onboarding
+  redirect-reactivate: http://localhost:5173/reactivate
+  frontend-origin: http://localhost:5173
   token:
     jwt-secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
     access-ttl: 30m
     refresh-ttl: 14d
+    recovery-ttl: 5m
+  onboarding-session-ttl: 30m
 
 cloud:
   aws:

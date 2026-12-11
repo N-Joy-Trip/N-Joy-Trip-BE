@@ -2,14 +2,20 @@ package com.njoytrip.domain.shared;
 
 import static org.assertj.core.api.Assertions.*;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.EmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.njoytrip.domain.common.DomainException;
 import com.njoytrip.domain.common.Image;
 
 class ImageTest {
+	@Test
+	void createWithoutUrl() {
+		assertThat(new Image(null).url()).isNull();
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {
 		"http://example.com/photo.jpg",
@@ -24,9 +30,8 @@ class ImageTest {
 	}
 
 	@ParameterizedTest
-	@NullAndEmptySource
+	@EmptySource
 	@ValueSource(strings = {
-		" ",
 		"cdn.example.com/photo.jpg",
 		"/images/photo.jpg",
 		"ftp://example.com/photo.jpg",

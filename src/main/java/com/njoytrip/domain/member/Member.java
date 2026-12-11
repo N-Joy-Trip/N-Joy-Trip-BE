@@ -70,15 +70,11 @@ public class Member extends BaseEntity {
 		}
 
 		this.nickname = requireNonNull(nickname);
-		this.status = MemberStatus.ACTIVATED;
+		activate();
 	}
 
-	public void deactivate() {
-		if (status != MemberStatus.ACTIVATED) {
-			throw new DomainException(MemberDomainErrorCode.MEMBER_STATUS_INVALID);
-		}
-
-		this.status = MemberStatus.DEACTIVATED;
+	private void activate() {
+		this.status = MemberStatus.ACTIVATED;
 	}
 
 	public void updateInfo(Nickname nickname, Image image) {
@@ -86,7 +82,9 @@ public class Member extends BaseEntity {
 			throw new DomainException(MemberDomainErrorCode.MEMBER_STATUS_INVALID);
 		}
 
-		this.image = image;
+		if (image.url() != null) {
+			this.image = image;
+		}
 		this.nickname = requireNonNull(nickname);
 	}
 

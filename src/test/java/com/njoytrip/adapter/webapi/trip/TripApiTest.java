@@ -69,7 +69,7 @@ class TripApiTest {
                 .willReturn(savedTrip);
 
         MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
-                .perform(post("/api/trips")
+                .perform(post("/api/trips/plans")
                         .with(csrf())
                         .cookie(new Cookie("accessToken", "valid"))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -88,7 +88,7 @@ class TripApiTest {
     @Test
     void rejectsTripCreationWithoutAccessToken() throws Exception {
         MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
-                .perform(post("/api/trips")
+                .perform(post("/api/trips/plans")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

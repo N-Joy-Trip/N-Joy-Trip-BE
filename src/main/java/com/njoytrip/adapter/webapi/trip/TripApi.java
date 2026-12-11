@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.*;
 public class TripApi {
     private final TripCreator tripCreator;
 
-    @PostMapping
+    @PostMapping("/plans")
     public ResponseEntity<TripCreateResponse> create(
             @AuthenticationPrincipal Long memberId,
             @RequestBody TripCreateRequest request

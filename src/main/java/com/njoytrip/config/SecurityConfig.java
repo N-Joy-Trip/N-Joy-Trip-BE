@@ -7,9 +7,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.security.config.Customizer;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
+import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.util.StringUtils;
@@ -45,10 +46,16 @@ public class SecurityConfig {
 			.authorizeHttpRequests(authorize -> authorize
 				.requestMatchers("/actuator/health").permitAll()
 				.requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/attractions").hasRole("ADMIN")
+				.requestMatchers(HttpMethod.PATCH, "/api/attractions/**").hasRole("ADMIN")
+				.requestMatchers(HttpMethod.DELETE, "/api/attractions/**").hasRole("ADMIN")
 				.requestMatchers(publicApiRequestMatcher).permitAll()
 				.anyRequest().authenticated()
 			)
-			.csrf(CsrfConfigurer::spa)
+			.csrf(csrf -> {
+				csrf.spa();
+				csrf.csrfTokenRequestHandler(new XorCsrfTokenRequestAttributeHandler());
+			})
 			.cors(Customizer.withDefaults())
 			.oauth2Login(oauth2 -> oauth2
 				.successHandler(googleLoginSuccessHandler)

@@ -3,23 +3,24 @@ package com.njoytrip.adapter.webapi.trip;
 import com.njoytrip.adapter.webapi.trip.dto.TripMapper;
 import com.njoytrip.adapter.webapi.trip.dto.request.TripCreateRequest;
 import com.njoytrip.adapter.webapi.trip.dto.response.TripCreateResponse;
-import com.njoytrip.application.auth.TokenErrorCode;
-import com.njoytrip.application.auth.provider.TokenFinder;
-import com.njoytrip.application.common.BusinessException;
+import com.njoytrip.adapter.webapi.trip.dto.response.TripPlanResponse;
+import com.njoytrip.application.trip.TripQueryService;
 import com.njoytrip.application.trip.provider.TripCreator;
 import com.njoytrip.domain.trip.Trip;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/trips")
 public class TripApi {
     private final TripCreator tripCreator;
+    private final TripQueryService tripQueryService;
 
     @PostMapping("/plans")
     public ResponseEntity<TripCreateResponse> create(
@@ -28,5 +29,19 @@ public class TripApi {
     ) {
         Trip trip = tripCreator.create(memberId, request.title(), request.startDate(), request.endDate());
         return ResponseEntity.status(HttpStatus.CREATED).body(TripMapper.toCreateResponse(trip));
+    }
+
+    @GetMapping("/plans/{planId}")
+    public TripPlanResponse findPlan(
+            @PathVariable Long planId,
+            @AuthenticationPrincipal Long memberId
+    ) {
+        Trip trip = tripQueryService.findPlan(planId, memberId);
+        return TripMapper.toPlanResponse(trip);
+    }
+
+    @GetMapping("/plans")
+    public List<TripPlanResponse> findPlans(@AuthenticationPrincipal Long memberId) {
+        return tripQueryService.findPlans(memberId).stream().map(TripMapper::toPlanResponse).toList();
     }
 }

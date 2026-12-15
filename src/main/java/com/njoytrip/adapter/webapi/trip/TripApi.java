@@ -3,17 +3,19 @@ package com.njoytrip.adapter.webapi.trip;
 import com.njoytrip.adapter.webapi.trip.dto.TripMapper;
 import com.njoytrip.adapter.webapi.trip.dto.request.TripCreateRequest;
 import com.njoytrip.adapter.webapi.trip.dto.response.TripCreateResponse;
+import com.njoytrip.adapter.webapi.trip.dto.response.TripPlanPageResponse;
 import com.njoytrip.adapter.webapi.trip.dto.response.TripPlanResponse;
 import com.njoytrip.application.trip.TripQueryService;
 import com.njoytrip.application.trip.provider.TripCreator;
 import com.njoytrip.domain.trip.Trip;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -41,7 +43,9 @@ public class TripApi {
     }
 
     @GetMapping("/plans")
-    public List<TripPlanResponse> findPlans(@AuthenticationPrincipal Long memberId) {
-        return tripQueryService.findPlans(memberId).stream().map(TripMapper::toPlanResponse).toList();
+    public TripPlanPageResponse findPlans(@AuthenticationPrincipal Long memberId, @PageableDefault(size = 20) Pageable pageable) {
+        Page<TripPlanResponse> page = tripQueryService.findPlans(memberId, pageable).map(TripMapper::toPlanResponse);
+        return TripPlanPageResponse.from(page);
     }
+
 }

@@ -4,10 +4,12 @@ import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.application.trip.required.TripRepository;
 import com.njoytrip.domain.trip.Trip;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 @Service
 @Transactional(readOnly = true)
@@ -19,7 +21,13 @@ public class TripQueryService {
         return tripRepository.findByIdAndMemberId(planId, memberId).orElseThrow(() -> new BusinessException(TripErrorCode.TRIP_NOT_FOUND));
     }
 
-    public List<Trip> findPlans(Long memberId) {
-        return tripRepository.findAllByMemberId(memberId);
+    public Page<Trip> findPlans(Long memberId, Pageable pageable) {
+        Pageable sortedPageable = PageRequest.of(
+                pageable.getPageNumber(),
+                Math.min(pageable.getPageSize(), 100),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id")
+        );
+
+        return tripRepository.findAllByMemberId(memberId, sortedPageable);
     }
 }

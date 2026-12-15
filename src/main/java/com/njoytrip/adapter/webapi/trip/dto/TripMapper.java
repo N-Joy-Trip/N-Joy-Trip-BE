@@ -15,4 +15,6 @@ public final class TripMapper {
     public static TripPlanResponse toPlanResponse(Trip trip) {
         return new TripPlanResponse(trip.getId(), trip.getTitle(), trip.getStartDate(), trip.getEndDate());
     }
+
+
 }

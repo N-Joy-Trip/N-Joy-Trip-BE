@@ -9,7 +9,7 @@ import java.util.Optional;
 
 public interface TripRepository extends Repository<Trip, Long> {
     Trip save(Trip trip);
-
+    void delete(Trip trip);
     Optional<Trip> findByIdAndMemberId(Long planId, Long memberId);
 
     Page<Trip> findAllByMemberId(Long memberId, Pageable pageable);

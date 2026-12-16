@@ -1,16 +1,15 @@
 package com.njoytrip.domain.trip;
 
-import java.time.LocalDate;
-
 import com.njoytrip.domain.BaseEntity;
 import com.njoytrip.domain.common.DomainException;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "trip")
@@ -31,21 +30,36 @@ public class Trip extends BaseEntity {
     private LocalDate endDate;
 
     public static Trip create(Long memberId, String title, LocalDate startDate, LocalDate endDate) {
-        if (title == null || title.isBlank() || title.strip().length() > 100) {
-            throw new DomainException(TripDomainErrorCode.TRIP_TITLE_INVALID);
-        }
 
-        boolean onlyOneDateGiven = (startDate == null) != (endDate == null);
-        boolean datesAreReversed = startDate != null && endDate != null && startDate.isAfter(endDate);
-        if (onlyOneDateGiven || datesAreReversed) {
-            throw new DomainException(TripDomainErrorCode.TRIP_DATES_INVALID);
-        }
 
+        validateDetails(title, startDate, endDate);
         Trip trip = new Trip();
         trip.memberId = memberId;
         trip.title = title.strip();
         trip.startDate = startDate;
         trip.endDate = endDate;
         return trip;
+    }
+
+    public void update( String title, LocalDate startDate, LocalDate endDate) {
+        validateDetails(title, startDate, endDate);
+        this.title = title.strip();
+        this.startDate = startDate;
+        this.endDate = endDate;
+
+    }
+
+
+
+    private static void validateDetails(String title, LocalDate startDate, LocalDate endDate) {
+        if (title == null || title.isBlank() || title.strip().length() > 100) {
+            throw new DomainException(TripDomainErrorCode.TRIP_TITLE_INVALID);
+        }
+        boolean onlyOneDateGiven = (startDate == null) != (endDate == null);
+        boolean datesAreReversed = startDate != null && endDate != null && startDate.isAfter(endDate);
+
+        if (onlyOneDateGiven || datesAreReversed) {
+            throw new DomainException(TripDomainErrorCode.TRIP_DATES_INVALID);
+        }
     }
 }

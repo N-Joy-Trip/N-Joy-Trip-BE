@@ -3,18 +3,21 @@ package com.njoytrip.adapter.webapi.trip;
 import com.njoytrip.application.auth.TokenClaims;
 import com.njoytrip.application.auth.provider.TokenFinder;
 import com.njoytrip.application.member.MemberQueryService;
-import com.njoytrip.application.trip.provider.TripCreator;
 import com.njoytrip.application.trip.required.TripRepository;
 import com.njoytrip.domain.member.Member;
 import com.njoytrip.domain.member.enums.MemberRole;
 import com.njoytrip.domain.trip.Trip;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
@@ -24,18 +27,24 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 class TripApiTest {
+
+    private static final LocalDate START_DATE = LocalDate.of(2026, 12, 19);
+    private static final LocalDate END_DATE = LocalDate.of(2026, 12, 21);
 
     @Autowired
     private WebApplicationContext context;
@@ -46,27 +55,19 @@ class TripApiTest {
     @MockitoBean
     private MemberQueryService memberFinder;
 
-    @MockitoBean
-    private TripCreator tripCreator;
-
     @Autowired
     private TripRepository tripRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private EntityManager entityManager;
+
     @Test
+    @Transactional
     void createsTripForAuthenticatedMember() throws Exception {
-        Long memberId = 7L;
-        LocalDate startDate = LocalDate.of(2026, 12, 19);
-        LocalDate endDate = LocalDate.of(2026, 12, 21);
-
-        Cookie accessToken = authenticateMember(memberId);
-
-        Trip savedTrip = mock(Trip.class);
-        given(savedTrip.getId()).willReturn(42L);
-        given(tripCreator.create(memberId, "부산 여행", startDate, endDate))
-                .willReturn(savedTrip);
+        Cookie accessToken = authenticateMember(7L);
 
         MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
                 .perform(post("/api/trips/plans")
@@ -81,10 +82,9 @@ class TripApiTest {
                     }
                     """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value(42));
-
-        then(tripCreator).should().create(memberId, "부산 여행", startDate, endDate);
+                .andExpect(jsonPath("$.id").isNumber());
     }
+
     @Test
     void rejectsTripCreationWithoutAccessToken() throws Exception {
         MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
@@ -95,8 +95,6 @@ class TripApiTest {
                 {"title": "부산 여행"}
                 """))
                 .andExpect(status().isUnauthorized());
-
-        then(tripCreator).shouldHaveNoInteractions();
     }
 
     @Test
@@ -231,6 +229,188 @@ class TripApiTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/trips/plans"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @Transactional
+    void updatesTitleAndKeepsOmittedDates() throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip trip = tripRepository.save(Trip.create(7L, "부산 여행", START_DATE, END_DATE));
+
+        patchPlan(trip.getId(), accessToken, """
+                {"title": "  겨울 부산 여행  "}
+                """)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        assertThat(reloadTrip(trip))
+                .extracting(Trip::getTitle, Trip::getStartDate, Trip::getEndDate)
+                .containsExactly("겨울 부산 여행", START_DATE, END_DATE);
+    }
+
+    @Test
+    @Transactional
+    void updatesProvidedStartDateAndKeepsOmittedEndDate() throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip trip = tripRepository.save(Trip.create(7L, "부산 여행", START_DATE, END_DATE));
+
+        patchPlan(trip.getId(), accessToken, """
+                {"title": "부산 여행", "startDate": "2026-12-20"}
+                """)
+                .andExpect(status().isNoContent());
+
+        assertThat(reloadTrip(trip))
+                .extracting(Trip::getStartDate, Trip::getEndDate)
+                .containsExactly(LocalDate.of(2026, 12, 20), END_DATE);
+    }
+
+    @Test
+    @Transactional
+    void clearsDatesWhenBothAreExplicitlyNull() throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip trip = tripRepository.save(Trip.create(7L, "부산 여행", START_DATE, END_DATE));
+
+        patchPlan(trip.getId(), accessToken, """
+                {"title": "부산 여행", "startDate": null, "endDate": null}
+                """)
+                .andExpect(status().isNoContent());
+
+        Trip reloadedTrip = reloadTrip(trip);
+        assertThat(reloadedTrip.getStartDate()).isNull();
+        assertThat(reloadedTrip.getEndDate()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"title\": null}", "{\"title\": \"  \"}"})
+    @Transactional
+    void rejectsMissingNullOrBlankTitle(String body) throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip trip = tripRepository.save(Trip.create(7L, "부산 여행", START_DATE, END_DATE));
+
+        patchPlan(trip.getId(), accessToken, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("DT001"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"title\": \"제주 여행\", \"endDate\": null}",
+            "{\"title\": \"제주 여행\", \"startDate\": \"2026-12-22\"}"
+    })
+    @Transactional
+    void rejectsInvalidDateChangesWithoutApplyingAnyFields(String body) throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip trip = tripRepository.save(Trip.create(7L, "부산 여행", START_DATE, END_DATE));
+
+        patchPlan(trip.getId(), accessToken, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("DT002"));
+
+        assertThat(reloadTrip(trip))
+                .extracting(Trip::getTitle, Trip::getStartDate, Trip::getEndDate)
+                .containsExactly("부산 여행", START_DATE, END_DATE);
+    }
+
+    @Test
+    @Transactional
+    void rejectsUpdatesToMissingAndOtherMembersTrips() throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip otherMembersTrip = tripRepository.save(Trip.create(9L, "부산 여행", START_DATE, END_DATE));
+        String body = """
+                {"title": "제주 여행"}
+                """;
+
+        patchPlan(otherMembersTrip.getId(), accessToken, body)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TRIP001"));
+        patchPlan(Long.MAX_VALUE, accessToken, body)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TRIP001"));
+
+        assertThat(reloadTrip(otherMembersTrip).getTitle()).isEqualTo("부산 여행");
+    }
+
+    @Test
+    void rejectsTripUpdateWithoutAccessToken() throws Exception {
+        MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                .perform(patch("/api/trips/plans/{planId}", 42L)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "제주 여행"}
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @Transactional
+    void deletesTripOwnedByAuthenticatedMember() throws Exception {
+        Long memberId = 7L;
+        Cookie accessToken = authenticateMember(memberId);
+        Trip trip = tripRepository.save(Trip.create(memberId, "부산 여행", START_DATE, END_DATE));
+
+        MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                .perform(delete("/api/trips/plans/{planId}", trip.getId())
+                        .with(csrf()).cookie(accessToken))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        entityManager.flush();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM trip WHERE id = ?", Long.class, trip.getId()))
+                .isZero();
+    }
+
+    @Test
+    @Transactional
+    void rejectsDeletingAnotherMembersTrip() throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+        Trip otherMembersTrip = tripRepository.save(Trip.create(9L, "부산 여행", START_DATE, END_DATE));
+
+        MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                .perform(delete("/api/trips/plans/{planId}", otherMembersTrip.getId())
+                        .with(csrf()).cookie(accessToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TRIP001"));
+
+        assertThat(reloadTrip(otherMembersTrip).getTitle()).isEqualTo("부산 여행");
+    }
+
+    @Test
+    void rejectsDeletingMissingTrip() throws Exception {
+        Cookie accessToken = authenticateMember(7L);
+
+        MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                .perform(delete("/api/trips/plans/{planId}", Long.MAX_VALUE)
+                        .with(csrf()).cookie(accessToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TRIP001"));
+    }
+
+    @Test
+    @Transactional
+    void rejectsDeletingTripWithoutAccessToken() throws Exception {
+        Trip trip = tripRepository.save(Trip.create(7L, "부산 여행", START_DATE, END_DATE));
+
+        MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                .perform(delete("/api/trips/plans/{planId}", trip.getId()).with(csrf()))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(reloadTrip(trip).getTitle()).isEqualTo("부산 여행");
+    }
+
+    private ResultActions patchPlan(Long planId, Cookie accessToken, String body) throws Exception {
+        return MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build()
+                .perform(patch("/api/trips/plans/{planId}", planId)
+                        .with(csrf())
+                        .cookie(accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body));
+    }
+
+    private Trip reloadTrip(Trip trip) {
+        entityManager.flush();
+        entityManager.clear();
+        return tripRepository.findByIdAndMemberId(trip.getId(), trip.getMemberId()).orElseThrow();
     }
 
     private void setCreatedAt(Trip trip, LocalDateTime createdAt) {

@@ -1,10 +1,10 @@
 package com.njoytrip.adapter.webapi.trip;
 
+import com.njoytrip.adapter.webapi.common.dto.PageResponse;
 import com.njoytrip.adapter.webapi.trip.dto.TripMapper;
 import com.njoytrip.adapter.webapi.trip.dto.request.TripCreateRequest;
 import com.njoytrip.adapter.webapi.trip.dto.request.TripUpdateRequest;
 import com.njoytrip.adapter.webapi.trip.dto.response.TripCreateResponse;
-import com.njoytrip.adapter.webapi.trip.dto.response.TripPlanPageResponse;
 import com.njoytrip.adapter.webapi.trip.dto.response.TripPlanResponse;
 import com.njoytrip.application.trip.TripModifyService;
 import com.njoytrip.application.trip.TripQueryService;
@@ -45,9 +45,9 @@ public class TripApi {
     }
 
     @GetMapping("/plans")
-    public TripPlanPageResponse findPlans(@AuthenticationPrincipal Long memberId, @PageableDefault(size = 20) Pageable pageable) {
+    public PageResponse<TripPlanResponse> findPlans(@AuthenticationPrincipal Long memberId, @PageableDefault(size = 20) Pageable pageable) {
         Page<TripPlanResponse> page = tripQueryService.findPlans(memberId, pageable).map(TripMapper::toPlanResponse);
-        return TripPlanPageResponse.from(page);
+        return PageResponse.from(page);
     }
 
     @PatchMapping("/plans/{planId}")

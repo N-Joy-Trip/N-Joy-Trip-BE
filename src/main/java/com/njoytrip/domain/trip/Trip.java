@@ -49,7 +49,12 @@ public class Trip extends BaseEntity {
 
     }
 
-
+    public boolean containsDate(LocalDate date){
+        if(date == null || startDate == null || endDate == null){
+            return false;
+        }
+        return !date.isBefore(startDate) && !date.isAfter(endDate);
+    }
 
     private static void validateDetails(String title, LocalDate startDate, LocalDate endDate) {
         if (title == null || title.isBlank() || title.strip().length() > 100) {

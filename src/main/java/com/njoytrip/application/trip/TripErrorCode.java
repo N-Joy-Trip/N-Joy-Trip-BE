@@ -8,7 +8,9 @@ import org.springframework.http.HttpStatus;
 @Getter
 @RequiredArgsConstructor
 public enum TripErrorCode implements ErrorCode {
-    TRIP_NOT_FOUND(HttpStatus.NOT_FOUND, "TRIP001", "여행 일정을 찾을 수 없습니다.");
+    TRIP_NOT_FOUND(HttpStatus.NOT_FOUND, "TRIP001", "여행 일정을 찾을 수 없습니다."),
+    TRIP_PLACE_NOT_FOUND(HttpStatus.NOT_FOUND, "TRIP002", "일정에 등록된 관광지를 찾을 수 없습니다."),
+    INVALID_PLACE_POSITION(HttpStatus.BAD_REQUEST, "TRIP003", "이동할 위치를 확인해 주세요.");
 
     private final HttpStatus status;
     private final String code;

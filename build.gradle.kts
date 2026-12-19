@@ -26,6 +26,7 @@ dependencies {
     // web mvc
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("org.springframework.boot:spring-boot-starter-batch")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 
     // Google OAuth2 login

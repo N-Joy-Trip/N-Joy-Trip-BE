@@ -55,7 +55,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip/N-Joy-Trip-BE:ref:refs/heads/main'
+                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip@363789883/N-Joy-Trip-BE@1480134804:ref:refs/heads/main'
       Policies:
         - PolicyName: DeployBackend
           PolicyDocument:
@@ -96,7 +96,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip/N-Joy-Trip-FE:ref:refs/heads/main'
+                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip@363789883/N-Joy-Trip-FE@1481692077:ref:refs/heads/main'
       Policies:
         - PolicyName: DeployFrontend
           PolicyDocument:

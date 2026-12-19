@@ -7,13 +7,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.security.config.Customizer;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -31,31 +29,21 @@ public class SecurityConfig {
 	@Value("${auth.frontend-origin}")
 	private String frontendOrigin;
 
-	@Value("${auth.frontend-origin-www:}")
-	private String frontendOriginWww;
-
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity http,
 		GoogleLoginSuccessHandler googleLoginSuccessHandler,
 		JwtAuthenticationFilter jwtAuthenticationFilter,
 		TokenLogoutHandler tokenLogoutHandler,
-		PublicApiRequestMatcher publicApiRequestMatcher,
+			PublicApiRequestMatcher publicApiRequestMatcher,
 		SecurityErrorHandler securityErrorHandler) throws Exception {
 
 		http
 			.authorizeHttpRequests(authorize -> authorize
-				.requestMatchers("/actuator/health").permitAll()
 				.requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
-				.requestMatchers(HttpMethod.POST, "/api/attractions").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.PATCH, "/api/attractions/**").hasRole("ADMIN")
-				.requestMatchers(HttpMethod.DELETE, "/api/attractions/**").hasRole("ADMIN")
-				.requestMatchers(publicApiRequestMatcher).permitAll()
+					.requestMatchers(publicApiRequestMatcher).permitAll()
 				.anyRequest().authenticated()
 			)
-			.csrf(csrf -> {
-				csrf.spa();
-				csrf.csrfTokenRequestHandler(new XorCsrfTokenRequestAttributeHandler());
-			})
+			.csrf(CsrfConfigurer::spa)
 			.cors(Customizer.withDefaults())
 			.oauth2Login(oauth2 -> oauth2
 				.successHandler(googleLoginSuccessHandler)
@@ -87,10 +75,7 @@ public class SecurityConfig {
 	@Bean
 	CorsConfigurationSource corsConfigurationSource() {
 		CorsConfiguration cors = new CorsConfiguration();
-		cors.addAllowedOrigin(frontendOrigin);
-		if (StringUtils.hasText(frontendOriginWww)) {
-			cors.addAllowedOrigin(frontendOriginWww);
-		}
+		cors.setAllowedOrigins(List.of(frontendOrigin));
 		cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
 		cors.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN"));
 		cors.setAllowCredentials(true);

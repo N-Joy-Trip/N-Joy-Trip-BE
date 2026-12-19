@@ -1,20 +1,3 @@
-spring:
-  datasource:
-    url: ${DB_URL}
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
-  data:
-    redis:
-      ssl:
-        enabled: true
-
-server:
-  forward-headers-strategy: framework
-  servlet:
-    session:
-      cookie:
-        secure: true
-
 cloud:
   aws:
     s3:
@@ -25,4 +8,3 @@ auth:
   redirect-home: ${AUTH_REDIRECT_HOME}
   redirect-onboarding: ${AUTH_REDIRECT_ONBOARDING}
   frontend-origin: ${AUTH_FRONTEND_ORIGIN}
-  frontend-origin-www: https://www.njoytrip.org

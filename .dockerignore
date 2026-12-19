@@ -1,7 +1,0 @@
-.git
-.gradle
-.idea
-.env
-build
-out
-compose.local.yaml

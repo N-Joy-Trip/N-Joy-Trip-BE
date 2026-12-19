@@ -20,12 +20,16 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @Table(name = "article",
-	uniqueConstraints = @UniqueConstraint(
-		name = "uk_article_url", columnNames = "url"
-	)
+	uniqueConstraints = {
+		@UniqueConstraint(name = "uk_article_url", columnNames = "url"),
+		@UniqueConstraint(name = "uk_article_cot_id", columnNames = "cot_id")
+	}
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Article extends BaseEntity {
+
+	@Column(name = "cot_id", length = 36)
+	private String cotId;
 
 	@Column(nullable = false, length = 512)
 	private String url;
@@ -50,5 +54,10 @@ public class Article extends BaseEntity {
 		this.title = requireNonNull(title).strip();
 		this.image = image;
 		this.publishedAt = publishedAt;
+	}
+
+	public void updateFromSource(String cotId, String title, LocalDateTime publishedAt) {
+		this.cotId = requireNonNull(cotId);
+		update(title, image, publishedAt);
 	}
 }

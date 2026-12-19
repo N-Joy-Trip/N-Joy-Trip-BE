@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private MySQL and Valkey for the short-lived N-Joy-Trip deployment
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  DataSubnetA:
+    Type: AWS::EC2::Subnet::Id
+  DataSubnetB:
+    Type: AWS::EC2::Subnet::Id
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  CacheSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+
+Resources:
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: N-Joy-Trip isolated database subnets
+      SubnetIds:
+        - !Ref DataSubnetA
+        - !Ref DataSubnetB
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBName: njoytrip
+      Engine: mysql
+      EngineVersion: 8.4.13
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: 20
+      StorageType: gp3
+      StorageEncrypted: true
+      MasterUsername: njoytrip
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DatabaseSubnetGroup
+      VPCSecurityGroups:
+        - !Ref DatabaseSecurityGroup
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 7
+      AutoMinorVersionUpgrade: true
+      DeletionProtection: false
+      Tags:
+        - Key: Project
+          Value: N-Joy-Trip
+
+  CacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: N-Joy-Trip isolated cache subnets
+      SubnetIds:
+        - !Ref DataSubnetA
+        - !Ref DataSubnetB
+
+  Cache:
+    Type: AWS::ElastiCache::ReplicationGroup
+    DeletionPolicy: Delete
+    Properties:
+      ReplicationGroupDescription: N-Joy-Trip session and token cache
+      Engine: valkey
+      EngineVersion: '8.0'
+      CacheNodeType: cache.t4g.micro
+      NumCacheClusters: 1
+      AutomaticFailoverEnabled: false
+      AtRestEncryptionEnabled: true
+      TransitEncryptionEnabled: true
+      CacheSubnetGroupName: !Ref CacheSubnetGroup
+      SecurityGroupIds:
+        - !Ref CacheSecurityGroup
+      Tags:
+        - Key: Project
+          Value: N-Joy-Trip
+
+Outputs:
+  DatabaseEndpoint:
+    Description: Private MySQL endpoint
+    Value: !GetAtt Database.Endpoint.Address
+  DatabasePort:
+    Description: MySQL port
+    Value: !GetAtt Database.Endpoint.Port
+  DatabaseMasterSecretArn:
+    Description: RDS-managed database master secret ARN
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+  CacheEndpoint:
+    Description: Private Valkey endpoint
+    Value: !GetAtt Cache.PrimaryEndPoint.Address
+  CachePort:
+    Description: Valkey port
+    Value: !GetAtt Cache.PrimaryEndPoint.Port

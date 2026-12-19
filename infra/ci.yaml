@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Least-privilege GitHub Actions OIDC roles for N-Joy-Trip deployments
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  BackendRepositoryArn:
+    Type: String
+  BackendInstanceId:
+    Type: String
+  WebBucketName:
+    Type: String
+  WebDistributionId:
+    Type: String
+
+Resources:
+  BackendDeployDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: NjoytripDeployBackend
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Replace the N-Joy-Trip backend container after ECR push
+        parameters:
+          ImageUri:
+            type: String
+            description: Immutable ECR image URI
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              runCommand:
+                - set -eu
+                - test -f /opt/njoytrip/backend.env
+                - aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin 219336314323.dkr.ecr.ap-northeast-2.amazonaws.com
+                - 'docker pull {{ ImageUri }}'
+                - docker rm -f njoytrip-backend || true
+                - 'docker run -d --name njoytrip-backend --restart unless-stopped --memory 1536m --log-opt max-size=10m --log-opt max-file=3 --env-file /opt/njoytrip/backend.env -e JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=65.0 -p 8080:8080 {{ ImageUri }}'
+                - docker logout 219336314323.dkr.ecr.ap-northeast-2.amazonaws.com
+
+  BackendDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: njoytrip-github-backend-deploy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip/N-Joy-Trip-BE:ref:refs/heads/main'
+      Policies:
+        - PolicyName: DeployBackend
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:CompleteLayerUpload
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                  - ecr:BatchGetImage
+                Resource: !Ref BackendRepositoryArn
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:document/${BackendDeployDocument}'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${BackendInstanceId}'
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+
+  FrontendDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: njoytrip-github-frontend-deploy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip/N-Joy-Trip-FE:ref:refs/heads/main'
+      Policies:
+        - PolicyName: DeployFrontend
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub 'arn:aws:s3:::${WebBucketName}'
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub 'arn:aws:s3:::${WebBucketName}/*'
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebDistributionId}'
+
+Outputs:
+  BackendRoleArn:
+    Value: !GetAtt BackendDeployRole.Arn
+  FrontendRoleArn:
+    Value: !GetAtt FrontendDeployRole.Arn

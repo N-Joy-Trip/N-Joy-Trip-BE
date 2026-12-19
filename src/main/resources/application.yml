@@ -26,6 +26,11 @@ spring:
   flyway:
     locations: classpath:db/migration
     baseline-on-migrate: false
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: never
 
 springdoc:
   swagger-ui:
@@ -38,3 +43,8 @@ auth:
     access-ttl: 30m
     refresh-ttl: 14d
   onboarding-session-ttl: 30m
+
+attraction:
+  article:
+    cron: "0 0 * * * *"
+    batch-size: 20

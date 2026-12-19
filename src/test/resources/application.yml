@@ -8,6 +8,11 @@ spring:
             client-secret: test-client-secret
   flyway:
     enabled: false
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: always
   jpa:
     hibernate:
       ddl-auto: create-drop
@@ -29,3 +34,8 @@ cloud:
     s3:
       region: ap-northeast-2
       bucket: njoytrip-test
+
+attraction:
+  article:
+    cron: "-"
+    batch-size: 20

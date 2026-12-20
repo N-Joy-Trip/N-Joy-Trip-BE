@@ -1,0 +1,2 @@
+ALTER TABLE trip_place
+    ADD COLUMN memo VARCHAR(2000);

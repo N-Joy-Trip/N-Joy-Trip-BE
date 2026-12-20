@@ -56,8 +56,11 @@ public class Article extends BaseEntity {
 		this.publishedAt = publishedAt;
 	}
 
-	public void updateFromSource(String cotId, String title, LocalDateTime publishedAt) {
+	public void updateFromSource(String cotId, String title, Image sourceImage, LocalDateTime publishedAt) {
 		this.cotId = requireNonNull(cotId);
+		if (image == null && sourceImage != null) {
+			image = sourceImage;
+		}
 		update(title, image, publishedAt);
 	}
 }

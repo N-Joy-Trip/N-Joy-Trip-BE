@@ -1,11 +1,9 @@
-package com.njoytrip.adapter.integration.article;
+package com.njoytrip.adapter.integration.batch.article;
 
 import java.util.HashSet;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.batch.core.configuration.annotation.StepScope;
-import org.springframework.batch.core.job.Job;
-import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -21,12 +19,7 @@ import com.njoytrip.application.attraction.required.AttractionRepository;
 
 @Configuration
 @EnableConfigurationProperties(TravelArticleProperties.class)
-public class AttractionArticleBatchConfig {
-
-	@Bean
-	Job attractionArticleJob(JobRepository jobRepository, Step attractionArticleStep) {
-		return new JobBuilder("attractionArticleJob", jobRepository).start(attractionArticleStep).build();
-	}
+public class AttractionArticleStepConfig {
 
 	@Bean
 	Step attractionArticleStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
@@ -57,8 +50,13 @@ public class AttractionArticleBatchConfig {
 
 	@Bean
 	@StepScope
-	AttractionArticleWriter attractionArticleWriter(ArticleRepository articles,
-		AttractionArticleRepository links, AttractionRepository attractions) {
-		return new AttractionArticleWriter(articles, links, attractions);
+	AttractionArticleWriter attractionArticleWriter(ArticleRepository articles, AttractionArticleMatcher matcher) {
+		return new AttractionArticleWriter(articles, matcher);
+	}
+
+	@Bean
+	@StepScope
+	AttractionArticleMatcher attractionArticleMatcher(AttractionArticleRepository links, AttractionRepository attractions) {
+		return new AttractionArticleMatcher(links, attractions);
 	}
 }

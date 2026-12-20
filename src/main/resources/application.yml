@@ -45,6 +45,9 @@ auth:
   onboarding-session-ttl: 30m
 
 attraction:
+  tour-api:
+    base-url: https://apis.data.go.kr/B551011/KorService2
+    service-key: ${TOUR_API_KEY:}
   article:
     cron: "0 0 3 * * MON"
     batch-size: 20
@@ -53,6 +56,7 @@ attraction:
       sitemap-url: https://korean.visitkorea.or.kr/travel_articles_sitemap.xml
       detail-url: https://korean.visitkorea.or.kr/call
       article-url: https://korean.visitkorea.or.kr/detail/rem_detail.do
+      image-url: https://cdn.visitkorea.or.kr/img/call
       detail-command: RECOM_CONTENT_DETAIL
       detail-type-id: b55ffe10-84c3-11e8-8165-020027310001
       connect-timeout: 5s

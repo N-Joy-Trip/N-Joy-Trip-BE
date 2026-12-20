@@ -36,6 +36,9 @@ cloud:
       bucket: njoytrip-test
 
 attraction:
+  tour-api:
+    base-url: https://example.test/tour-api
+    service-key: ""
   article:
     cron: "-"
     batch-size: 20
@@ -44,6 +47,7 @@ attraction:
       sitemap-url: https://example.test/articles.xml
       detail-url: https://example.test/call
       article-url: https://example.test/article
+      image-url: https://example.test/img/call
       detail-command: TEST_DETAIL
       detail-type-id: test-type
       connect-timeout: 5s

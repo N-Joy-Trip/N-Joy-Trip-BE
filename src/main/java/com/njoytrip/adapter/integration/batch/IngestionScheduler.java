@@ -1,4 +1,4 @@
-package com.njoytrip.adapter.integration.article;
+package com.njoytrip.adapter.integration.batch;
 
 import java.util.UUID;
 
@@ -10,11 +10,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
-public class AttractionArticleScheduler {
+public class IngestionScheduler {
 
 	private final JobOperator jobOperator;
 	private final Job attractionArticleJob;
@@ -24,6 +23,6 @@ public class AttractionArticleScheduler {
 		var parameters = new JobParametersBuilder()
 			.addString("runId", UUID.randomUUID().toString())
 			.toJobParameters();
-		var execution = jobOperator.start(attractionArticleJob, parameters);
+		jobOperator.start(attractionArticleJob, parameters);
 	}
 }

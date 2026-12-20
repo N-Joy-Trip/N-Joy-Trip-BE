@@ -1,8 +1,9 @@
-package com.njoytrip.adapter.integration.article;
+package com.njoytrip.adapter.integration.batch.article;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -16,12 +17,14 @@ import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.njoytrip.NJoyTripTestConfiguration;
+import com.njoytrip.adapter.integration.batch.IngestionScheduler;
 import com.njoytrip.application.attraction.required.ArticleRepository;
 import com.njoytrip.application.attraction.required.AttractionRepository;
 import com.njoytrip.application.attraction.required.AttractionArticleRepository;
@@ -31,6 +34,7 @@ import com.njoytrip.domain.attraction.AttractionArticle;
 import com.njoytrip.domain.attraction.Coordinate;
 import com.njoytrip.domain.attraction.OperatingInfo;
 import com.njoytrip.domain.attraction.enums.AttractionType;
+import com.njoytrip.domain.common.Image;
 
 @SpringBootTest
 @Import(NJoyTripTestConfiguration.class)
@@ -45,7 +49,7 @@ class AttractionArticleBatchTest {
 	@Autowired JdbcTemplate jdbc;
 	@Autowired JobOperator jobOperator;
 	@Autowired Job attractionArticleJob;
-	@Autowired AttractionArticleScheduler scheduler;
+	@Autowired IngestionScheduler scheduler;
 	@MockitoBean TravelArticleClient client;
 	private final List<Attraction> saved = new ArrayList<>();
 
@@ -71,6 +75,7 @@ class AttractionArticleBatchTest {
 		var article = articles.findByCotId(COT_ID).orElseThrow();
 		assertThat(article.getUrl()).isEqualTo(URL);
 		assertThat(article.getPublishedAt()).isEqualTo(source().publishedAt());
+		assertThat(article.getImage().url()).isEqualTo(source().imageUrl());
 		assertThat(links.findAllByAttractionId(first.getId())).hasSize(1);
 		assertThat(links.findAllByAttractionId(second.getId())).hasSize(1);
 	}
@@ -79,7 +84,7 @@ class AttractionArticleBatchTest {
 	void reusesExistingArticleAndLinkByUrl() throws Exception {
 		Attraction attraction = attractions.save(attraction("곤지암도자공원"));
 		saved.add(attraction);
-		Article existing = articles.save(Article.create(URL, "이전 제목", null, null));
+		Article existing = articles.save(Article.create(URL, "이전 제목", new Image("https://example.test/existing.jpg"), null));
 		links.save(AttractionArticle.create(attraction, existing));
 		given(client.listCotIds()).willReturn(List.of(COT_ID));
 		given(client.fetch(COT_ID)).willReturn(source());
@@ -89,6 +94,7 @@ class AttractionArticleBatchTest {
 		Article article = articles.findByCotId(COT_ID).orElseThrow();
 		assertThat(article.getId()).isEqualTo(existing.getId());
 		assertThat(article.getTitle()).isEqualTo(source().title());
+		assertThat(article.getImage().url()).isEqualTo("https://example.test/existing.jpg");
 		assertThat(links.findAllByAttractionId(attraction.getId())).hasSize(1);
 	}
 
@@ -122,15 +128,48 @@ class AttractionArticleBatchTest {
 		assertThat(links.findAllByAttractionId(second.getId())).isEmpty();
 	}
 
+	@Test
+	void rematchesStoredArticlesAcrossPlaceTypesWithoutDuplicates() throws Exception {
+		Attraction restaurant = attractions.save(Attraction.create(null, "가평솔잎식당", null, null,
+			AttractionType.RESTAURANT, new Coordinate(37.5, 127.0), "경기도 가평",
+			new OperatingInfo(null, null, null, null)));
+		Attraction accommodation = attractions.save(Attraction.create(null, "가평숲속호텔", null, null,
+			AttractionType.ACCOMMODATION, new Coordinate(37.5, 127.1), "경기도 가평",
+			new OperatingInfo(null, null, null, null)));
+		Attraction ambiguous = attractions.save(Attraction.create(null, "나들이", null, null,
+			AttractionType.RESTAURANT, new Coordinate(37.5, 127.2), "경기도 가평군",
+			new OperatingInfo(null, null, null, null)));
+		Attraction otherArea = attractions.save(Attraction.create(null, "제주서쪽맛집", null, null,
+			AttractionType.RESTAURANT, new Coordinate(37.8, 127.2), "경기도 포천시",
+			new OperatingInfo(null, null, null, null)));
+		saved.addAll(List.of(restaurant, accommodation, ambiguous, otherArea));
+
+		Article article = Article.create(URL, "가평솔잎식당과 가평숲속호텔 나들이, 제주서쪽맛집", null, null);
+		article.updateFromSource(COT_ID, article.getTitle(), null, source().publishedAt());
+		articles.save(article);
+		given(client.listCotIds()).willReturn(List.of(COT_ID));
+
+		runJob();
+		runJob();
+
+		then(client).should(never()).fetch(COT_ID);
+		assertThat(links.findAllByAttractionId(restaurant.getId())).hasSize(1);
+		assertThat(links.findAllByAttractionId(accommodation.getId())).hasSize(1);
+		assertThat(links.findAllByAttractionId(ambiguous.getId())).isEmpty();
+		assertThat(links.findAllByAttractionId(otherArea.getId())).isEmpty();
+	}
+
 	private void runJob() throws Exception {
 		var parameters = new JobParametersBuilder()
 			.addString("runId", UUID.randomUUID().toString()).toJobParameters();
-		assertThat(jobOperator.start(attractionArticleJob, parameters).getStatus())
-			.isEqualTo(BatchStatus.COMPLETED);
+		var execution = jobOperator.start(attractionArticleJob, parameters);
+		assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+		assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName)
+			.containsExactly("attractionSyncStep", "attractionArticleStep", "attractionArticleRelinkStep");
 	}
 
 	private TravelArticle source() {
-		return new TravelArticle(COT_ID, URL, "광주 여행",
+		return new TravelArticle(COT_ID, URL, "광주 여행", "https://example.test/article.jpg",
 			LocalDateTime.of(2017, 5, 22, 12, 57, 27), List.of("곤지암도자공원", "영은미술관"));
 	}
 

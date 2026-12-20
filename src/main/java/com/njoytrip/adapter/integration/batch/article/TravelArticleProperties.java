@@ -1,4 +1,4 @@
-package com.njoytrip.adapter.integration.article;
+package com.njoytrip.adapter.integration.batch.article;
 
 import java.net.URI;
 import java.time.Duration;
@@ -10,6 +10,7 @@ public record TravelArticleProperties(
 	URI sitemapUrl,
 	URI detailUrl,
 	URI articleUrl,
+	URI imageUrl,
 	String detailCommand,
 	String detailTypeId,
 	Duration connectTimeout,

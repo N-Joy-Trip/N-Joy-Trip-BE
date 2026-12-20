@@ -1,6 +1,8 @@
 package com.njoytrip.adapter.integration.search;
 
 import static com.njoytrip.adapter.integration.search.ElasticsearchAttractionSearch.ALIAS;
+import static com.njoytrip.adapter.integration.search.ElasticsearchAttractionSearch.addressJamo;
+import static com.njoytrip.adapter.integration.search.ElasticsearchAttractionSearch.nameJamo;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -136,8 +138,10 @@ class ElasticsearchAttractionIndexer {
 
 	private Document document(ResultSet row, int position) throws SQLException {
 		var type = AttractionType.valueOf(row.getString("type"));
-		return new Document(row.getLong("id"), row.getString("name"), row.getString("description"), row.getString("address"),
-			row.getString("image_url"), type, categoryName(type),
+		String name = row.getString("name");
+		String address = row.getString("address");
+		return new Document(row.getLong("id"), name, nameJamo(name), row.getString("description"), address,
+			addressJamo(address), row.getString("image_url"), type, categoryName(type),
 			new Point(row.getDouble("latitude"), row.getDouble("longitude")));
 	}
 
@@ -189,7 +193,8 @@ class ElasticsearchAttractionIndexer {
 		};
 	}
 
-	private record Document(long attractionId, String name, String description, String address, String imageUrl,
+	private record Document(long attractionId, String name, String nameJamo, String description, String address,
+		List<String> addressJamo, String imageUrl,
 		AttractionType type, String categoryName, Point location) {
 	}
 

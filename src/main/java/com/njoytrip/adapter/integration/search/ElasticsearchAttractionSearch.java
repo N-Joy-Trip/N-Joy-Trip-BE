@@ -36,9 +36,10 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 	private static final double MIN_KEYWORD_RADIUS_KM = 5;
 	private static final Pattern SPACES = Pattern.compile("(?U)\\s+");
 	private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
+	private static final Pattern SHORT_ADDRESS_WORD = Pattern.compile("[가-힣]{2}");
 	private static final Pattern TYPO_ADDRESS_WORD = Pattern.compile("[가-힣]{3,}[가-힣0-9]*");
 	private static final Map<String, List<String>> SUMMARY_FIELDS =
-		Map.of("excludes", List.of("description", "nameJamo", "addressJamo"));
+		Map.of("excludes", List.of("description", "nameJamo", "addressJamo", "addressPrefixJamo"));
 	private static final Map<String, String> ID_SORT = Map.of("attractionId", "desc");
 
 	private final RestClient restClient;
@@ -88,7 +89,7 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 		addTypoMatches(clauses, query);
 		addAddressTypoMatch(clauses, query);
 		var suggestions = Map.of("bool", Map.of("filter", filters(type), "minimum_should_match", 1,
-			"should", clauses));
+			"should", rankMatches(query, clauses)));
 		JsonNode hits = search(Map.of("size", SUGGESTION_LIMIT, "track_total_hits", false,
 			"_source", SUMMARY_FIELDS, "query", suggestions,
 			"sort", List.of(Map.of("_score", "desc"), ID_SORT)));
@@ -106,7 +107,7 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 			Map.of("term", Map.of("name.exact", Map.of("value", query, "boost", 8)))));
 		addTypoMatches(clauses, query);
 		addAddressTypoMatch(clauses, query);
-		return Map.of("bool", Map.of("minimum_should_match", 1, "should", clauses));
+		return Map.of("bool", Map.of("minimum_should_match", 1, "should", rankMatches(query, clauses)));
 	}
 
 	private void addTypoMatches(List<Object> clauses, String query) {
@@ -147,9 +148,33 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 		}
 	}
 
+	private List<Object> rankMatches(String query, List<Object> clauses) {
+		if (!SHORT_ADDRESS_WORD.matcher(query).matches()) {
+			return clauses;
+		}
+		String prefix = nameJamo(query);
+		var lexical = Map.of("bool", Map.of("should", clauses, "minimum_should_match", 1, "boost", 0.01));
+		var name = Map.of("match_bool_prefix", Map.of("name.compact", query));
+		var address = Map.of("term", Map.of("addressPrefixJamo", prefix));
+		var fuzzyAddress = Map.of("fuzzy", Map.of("addressPrefixJamo",
+			Map.of("value", prefix, "fuzziness", 1, "max_expansions", 20)));
+		return List.of(lexical, exactPrefix(name), exactPrefix(address), fuzzyAddress);
+	}
+
+	private Map<String, Object> exactPrefix(Map<String, ?> query) {
+		return Map.of("constant_score", Map.of("filter", query, "boost", 12));
+	}
+
 	static List<String> addressJamo(String address) {
 		return WORD.matcher(address).results().map(MatchResult::group)
 			.filter(word -> TYPO_ADDRESS_WORD.matcher(word).matches())
+			.map(ElasticsearchAttractionSearch::nameJamo).distinct().toList();
+	}
+
+	static List<String> addressPrefixJamo(String address) {
+		return WORD.matcher(address).results().map(MatchResult::group)
+			.filter(word -> word.length() >= 2).map(word -> word.substring(0, 2))
+			.filter(prefix -> SHORT_ADDRESS_WORD.matcher(prefix).matches())
 			.map(ElasticsearchAttractionSearch::nameJamo).distinct().toList();
 	}
 

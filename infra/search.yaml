@@ -1,0 +1,101 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private OpenSearch domain for the N-Joy-Trip attraction search index
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    arch: N-Joy-Trip backend accesses the attraction search domain in its VPC
+    must:
+      - Access is limited to the backend security group and IAM instance role.
+      - Search indexes can be rebuilt from the primary MySQL database.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  PrivateSubnetId:
+    Type: AWS::EC2::Subnet::Id
+  BackendSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  BackendRoleArn:
+    Type: String
+    AllowedPattern: 'arn:[^:]+:iam::[0-9]{12}:role/.+'
+  ExpiresOn:
+    Type: String
+    AllowedPattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}'
+    Description: Planned retirement date for the temporary search domain
+
+Resources:
+  SearchSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow signed HTTPS calls from the backend over the private network.
+        must:
+          - Admit only the backend security group.
+    Properties:
+      GroupDescription: N-Joy-Trip OpenSearch private HTTPS
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref BackendSecurityGroupId
+
+  AttractionSearchDomain:
+    Type: AWS::OpenSearchService::Domain
+    # MySQL owns the data. Retaining a replaced domain would keep incurring charges.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Keep the seven-day deployment to a single node and rebuild indexes from MySQL.
+        must:
+          - Keep the endpoint private and require HTTPS with IAM-signed requests.
+          - Preserve the configured node count unless the deployment budget is revised.
+    Properties:
+      DomainName: !Ref AWS::StackName
+      EngineVersion: OpenSearch_2.19
+      ClusterConfig:
+        InstanceType: m7g.medium.search
+        InstanceCount: 1
+        DedicatedMasterEnabled: false
+        ZoneAwarenessEnabled: false
+        WarmEnabled: false
+      EBSOptions:
+        EBSEnabled: true
+        VolumeType: gp3
+        VolumeSize: 10
+      VPCOptions:
+        SubnetIds:
+          - !Ref PrivateSubnetId
+        SecurityGroupIds:
+          - !Ref SearchSecurityGroup
+      DomainEndpointOptions:
+        EnforceHTTPS: true
+        TLSSecurityPolicy: Policy-Min-TLS-1-2-2019-07
+      EncryptionAtRestOptions:
+        Enabled: true
+      NodeToNodeEncryptionOptions:
+        Enabled: true
+      AccessPolicies:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref BackendRoleArn
+            Action:
+              - es:ESHttpGet
+              - es:ESHttpHead
+              - es:ESHttpPost
+              - es:ESHttpPut
+              - es:ESHttpDelete
+            Resource: !Sub arn:${AWS::Partition}:es:${AWS::Region}:${AWS::AccountId}:domain/${AWS::StackName}/*
+      Tags:
+        - Key: Project
+          Value: njoytrip
+        - Key: ExpiresOn
+          Value: !Ref ExpiresOn
+
+Outputs:
+  SearchEndpoint:
+    Value: !GetAtt AttractionSearchDomain.DomainEndpoint

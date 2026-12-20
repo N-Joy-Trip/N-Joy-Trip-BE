@@ -34,10 +34,11 @@ class ElasticsearchAttractionSearchTest {
 		server.expect(requestTo(URL))
 			.andExpect(jsonPath("$.query.bool.should[0].multi_match.type").value("bool_prefix"))
 			.andExpect(jsonPath("$.query.bool.should[0].multi_match.fields[3]").value("addressSuggest"))
-			.andExpect(jsonPath("$.query.bool.should[1].match_bool_prefix['name.compact']").value("서울 숲"))
+			.andExpect(jsonPath("$.query.bool.should[1].match_bool_prefix['name.compact']").value("서우숲"))
+			.andExpect(jsonPath("$.query.bool.should[4].fuzzy.nameJamo.value").value("서우숲"))
 			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
 
-		var results = search.suggest("서울 숲", null);
+		var results = search.suggest("서우숲", null);
 
 		assertThat(results).singleElement().satisfies(result -> {
 			assertThat(result.name()).isEqualTo("서울숲");
@@ -53,13 +54,15 @@ class ElasticsearchAttractionSearchTest {
 			.andExpect(jsonPath("$.query.bool.filter[1].geo_bounding_box").doesNotExist())
 			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.location.lat").value(37.5))
 			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.distance").value(org.hamcrest.Matchers.startsWith("106.")))
-			.andExpect(jsonPath("$.query.bool.must[0].bool.should[0].multi_match.query").value("서울숲"))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[0].multi_match.query").value("서우숲"))
 			.andExpect(jsonPath("$.query.bool.must[0].bool.should[0].multi_match.fields[3]").value("description^0.5"))
-			.andExpect(jsonPath("$.query.bool.must[0].bool.should[1].match['name.compact'].query").value("서울숲"))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[1].match['name.compact'].query").value("서우숲"))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[4].fuzzy.nameJamo.fuzziness").value(1))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[5].match['name.typoPrefix'].max_expansions").value(15))
 			.andExpect(jsonPath("$.size").value(2))
 			.andRespond(withSuccess(hits(HIT + "," + HIT), MediaType.APPLICATION_JSON));
 
-		var page = search.find(new Criteria("서울숲", AttractionType.TOURIST_SPOT,
+		var page = search.find(new Criteria("서우숲", AttractionType.TOURIST_SPOT,
 			new Area(38, 37, 128, 127, 37.5, 127.5), null, 1));
 
 		assertThat(page.hasNext()).isTrue();
@@ -68,11 +71,50 @@ class ElasticsearchAttractionSearchTest {
 		server.verify();
 	}
 
+
+	@Test
+	void suggestsLongerNamesWithATypo() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.should[5].match['name.typoPrefix'].query").value("롯때월드"))
+			.andExpect(jsonPath("$.query.bool.should[5].match['name.typoPrefix'].fuzziness").value(1))
+			.andRespond(withSuccess(hits(""), MediaType.APPLICATION_JSON));
+
+		search.suggest("롯때 월드", null);
+
+		server.verify();
+	}
+
+	@Test
+	void searchesWithAnAddressTypoAndKeyword() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[6].bool.must[0].dis_max.queries[1].fuzzy.addressJamo.value")
+				.value("공능동"))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[6].bool.must[1].multi_match.query").value("카페"))
+			.andRespond(withSuccess(hits(""), MediaType.APPLICATION_JSON));
+
+		search.find(new Criteria("공능동 카페", null, null, null, 20));
+
+		server.verify();
+	}
+
+	@Test
+	void suggestsAddressesWithATypo() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.should[6].bool.must[0].dis_max.queries[1].fuzzy.addressJamo.fuzziness").value(1))
+			.andExpect(jsonPath("$.query.bool.should[6].bool.must[1]").doesNotExist())
+			.andRespond(withSuccess(hits(""), MediaType.APPLICATION_JSON));
+
+		search.suggest("동일료180길", null);
+
+		server.verify();
+	}
+
 	@Test
 	void setsAFiveKilometerMinimumForKeywordSearch() {
 		server.expect(requestTo(URL))
 			.andExpect(jsonPath("$.query.bool.filter[0].geo_distance.distance").value("5.0km"))
 			.andExpect(jsonPath("$.query.bool.filter[1]").doesNotExist())
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[4]").doesNotExist())
 			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
 
 		search.find(new Criteria("공원", null, new Area(37.551, 37.549, 127.041, 127.039, 37.55, 127.04), null, 20));

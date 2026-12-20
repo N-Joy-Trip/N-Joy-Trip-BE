@@ -65,6 +65,24 @@ public class TripPlaceModifyService {
         }
     }
 
+    public void createMemo(Long planId, Long memberId, Long placeId, String memo) {
+        lockOwnedTrip(planId, memberId);
+        TripPlace place = findPlace(planId, placeId);
+        place.createMemo(memo);
+    }
+
+    public void updateMemo(Long planId, Long memberId, Long placeId, String memo) {
+        lockOwnedTrip(planId, memberId);
+        TripPlace place = findPlace(planId, placeId);
+        place.updateMemo(memo);
+    }
+
+    public void deleteMemo(Long planId, Long memberId, Long placeId) {
+        lockOwnedTrip(planId, memberId);
+        TripPlace place = findPlace(planId, placeId);
+        place.deleteMemo();
+    }
+
     private Trip lockOwnedTrip(Long planId, Long memberId) {
         return tripRepository.findLockedByIdAndMemberId(planId, memberId)
                 .orElseThrow(() -> new BusinessException(TripErrorCode.TRIP_NOT_FOUND));

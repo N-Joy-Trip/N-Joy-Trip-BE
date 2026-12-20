@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnProperty(name = "attraction.search.enabled", havingValue = "true")
 class ElasticsearchAttractionIndexer {
 
-	private static final int BATCH_SIZE = 1000;
+	private static final int BATCH_SIZE = 250;
 	private static final MediaType NDJSON = MediaType.parseMediaType("application/x-ndjson");
 
 	private final RestClient restClient;
@@ -43,7 +43,7 @@ class ElasticsearchAttractionIndexer {
 	private final JsonMapper jsonMapper;
 	private final ReentrantLock indexWrites = new ReentrantLock();
 
-	ElasticsearchAttractionIndexer(@Qualifier("attractionSearchClient") RestClient restClient,
+	ElasticsearchAttractionIndexer(@Qualifier("attractionIndexClient") RestClient restClient,
 		JdbcClient jdbcClient, JsonMapper jsonMapper) {
 		this.restClient = restClient;
 		this.jdbcClient = jdbcClient;

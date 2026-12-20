@@ -4,14 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import org.junit.jupiter.api.Test;
 
-import com.njoytrip.application.attraction.required.AttractionDetailsSource;
+import com.njoytrip.application.attraction.required.AttractionDetailsSourceException;
 import com.njoytrip.domain.attraction.OperatingInfo;
 import com.njoytrip.domain.attraction.enums.AttractionType;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -62,17 +63,16 @@ class AttractionApiClientTest {
 		var client = new AttractionApiClient(builder.build(), "https://example.test", "test-key");
 
 		assertThat(client.findOperatingInfo("123", AttractionType.RESTAURANT))
-			.get().extracting(AttractionDetailsSource.OperatingDetails::info)
-			.isEqualTo(new OperatingInfo("02-1234-5678", "10:00~21:00", "월요일", false));
+			.contains(new OperatingInfo("02-1234-5678", "10:00~21:00", "월요일", false));
 		server.verify();
 	}
 
 	@Test
-	void skipsDetailsWithoutApiKey() {
+	void rejectsMissingApiKey() {
 		var client = new AttractionApiClient(RestClient.create(), "https://example.test", "");
 
-		assertThat(client.findOverview("123")).isEmpty();
-		assertThat(client.findOperatingInfo("123", AttractionType.RESTAURANT)).isEmpty();
+		assertThatThrownBy(() -> client.findOverview("123"))
+			.isInstanceOf(AttractionDetailsSourceException.class).hasMessageContaining("TOUR_API_KEY");
 		assertThatThrownBy(() -> client.listAttractions(TourContentType.TOURIST_SPOT))
 			.isInstanceOf(IllegalStateException.class).hasMessageContaining("TOUR_API_KEY");
 	}
@@ -84,11 +84,12 @@ class AttractionApiClientTest {
 		server.expect(requestTo(endsWith("contentId=123"))).andRespond(withSuccess("""
 			{"response":{"header":{"resultCode":"0000"},"body":{"items":""}}}
 			""", MediaType.APPLICATION_JSON));
-		server.expect(requestTo(endsWith("contentId=456"))).andRespond(withServerError());
+		server.expect(requestTo(endsWith("contentId=456"))).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 		var client = new AttractionApiClient(builder.build(), "https://example.test", "test-key");
 
 		assertThat(client.findOverview("123")).isEmpty();
-		assertThat(client.findOverview("456")).isEmpty();
+		assertThatThrownBy(() -> client.findOverview("456"))
+			.isInstanceOf(AttractionDetailsSourceException.class).hasMessageContaining("429");
 		server.verify();
 	}
 
@@ -104,8 +105,7 @@ class AttractionApiClientTest {
 		var client = new AttractionApiClient(builder.build(), "https://example.test", "test-key");
 
 		assertThat(client.findOperatingInfo("123", AttractionType.ACCOMMODATION))
-			.get().extracting(AttractionDetailsSource.OperatingDetails::info)
-			.isEqualTo(new OperatingInfo(null, "체크인 15:00\n체크아웃 11:00", null, true));
+			.contains(new OperatingInfo(null, "체크인 15:00\n체크아웃 11:00", null, true));
 		server.verify();
 	}
 
@@ -128,9 +128,9 @@ class AttractionApiClientTest {
 				""", MediaType.APPLICATION_JSON));
 		var client = new AttractionApiClient(builder.build(), "https://example.test", "test-key");
 
-		assertThat(client.findOperatingInfo("123", AttractionType.LEISURE_SPORTS)).get()
-			.satisfies(details -> assertThat(details.facts()).extracting(fact -> fact.label())
-				.containsExactly("이용요금", "부대시설"));
+		var info = client.findOperatingInfo("123", AttractionType.LEISURE_SPORTS).orElseThrow();
+		assertThat(info.usageFee()).isEqualTo("5,000원");
+		assertThat(info.facilities()).isEqualTo("운동장");
 		server.verify();
 	}
 

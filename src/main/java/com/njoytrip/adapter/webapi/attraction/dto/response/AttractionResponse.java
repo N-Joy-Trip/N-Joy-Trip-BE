@@ -2,7 +2,6 @@ package com.njoytrip.adapter.webapi.attraction.dto.response;
 
 import java.util.List;
 
-import com.njoytrip.application.attraction.AttractionDetails.Fact;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
 public record AttractionResponse(
@@ -22,4 +21,6 @@ public record AttractionResponse(
 	List<Fact> operatingFacts,
 	List<ArticleResponse> articles
 ) {
+	public record Fact(String label, String value) {
+	}
 }

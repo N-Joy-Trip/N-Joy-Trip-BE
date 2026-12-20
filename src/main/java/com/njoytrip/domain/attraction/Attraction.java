@@ -2,6 +2,10 @@ package com.njoytrip.domain.attraction;
 
 import static java.util.Objects.requireNonNull;
 
+import java.time.Instant;
+
+import org.hibernate.annotations.DynamicUpdate;
+
 import com.njoytrip.domain.BaseEntity;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 import com.njoytrip.domain.common.Image;
@@ -20,6 +24,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
+@DynamicUpdate
 @Getter
 @Table(
 	name = "attraction",
@@ -56,6 +61,8 @@ public class Attraction extends BaseEntity {
 	@Embedded
 	private OperatingInfo operatingInfo;
 
+	private Instant detailsSyncedAt;
+
 	public static Attraction create(String contentId, String name, String description, Image image,
 		AttractionType type, Coordinate coordinate, String address, OperatingInfo operatingInfo) {
 		Attraction attraction = new Attraction();
@@ -69,10 +76,31 @@ public class Attraction extends BaseEntity {
 		this.name = requireNonNull(name).strip();
 		this.description = description;
 		this.image = image;
+		if (this.type != null && this.type != type) {
+			this.detailsSyncedAt = null;
+			operatingInfo = operatingInfo.basicInfo();
+		} else if (this.operatingInfo != null) {
+			operatingInfo = operatingInfo.withDetailsFrom(this.operatingInfo);
+		}
 		this.type = requireNonNull(type);
 		this.coordinate = requireNonNull(coordinate);
 		this.address = requireNonNull(address);
 		this.operatingInfo = requireNonNull(operatingInfo);
 	}
 
+	public boolean needsOverview() {
+		return description == null || description.isBlank();
+	}
+
+	public boolean syncDetails(String overview, OperatingInfo external, Instant syncedAt) {
+		detailsSyncedAt = syncedAt;
+		if (external != null) {
+			operatingInfo = operatingInfo == null ? external : operatingInfo.fillMissing(external);
+		}
+		if (needsOverview() && overview != null && !overview.isBlank()) {
+			description = overview;
+			return true;
+		}
+		return false;
+	}
 }

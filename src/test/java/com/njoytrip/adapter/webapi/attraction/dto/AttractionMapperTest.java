@@ -14,6 +14,8 @@ import com.njoytrip.adapter.webapi.attraction.dto.request.AttractionUpdateReques
 import com.njoytrip.domain.attraction.enums.AttractionType;
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.Coordinate;
+import com.njoytrip.domain.attraction.OperatingInfo;
+import com.njoytrip.adapter.webapi.attraction.dto.response.AttractionResponse.Fact;
 
 class AttractionMapperTest {
 
@@ -52,5 +54,20 @@ class AttractionMapperTest {
 
 		assertThat(response.operatingHours()).isNull();
 		assertThat(response.parkingAvailable()).isNull();
+	}
+
+	@Test
+	void mapsStoredOperatingFacts() {
+		var info = new OperatingInfo("02-1234-5678", "12:00", null, false,
+			null, null, "무료", null, "2026.12.20", "2026.12.21", "시청");
+		var attraction = Attraction.create("123", "서울 축제", "직접 등록한 소개", null, AttractionType.FESTIVAL,
+			new Coordinate(37.0, 127.0), "서울 종로구", info);
+
+		var details = AttractionMapper.toResponse(attraction, List.of());
+
+		assertThat(details.description()).isEqualTo("직접 등록한 소개");
+		assertThat(details.operatingHours()).isEqualTo("12:00");
+		assertThat(details.operatingFacts()).containsExactly(new Fact("행사 기간", "2026.12.20 ~ 2026.12.21"),
+			new Fact("행사 장소", "시청"), new Fact("이용요금", "무료"));
 	}
 }

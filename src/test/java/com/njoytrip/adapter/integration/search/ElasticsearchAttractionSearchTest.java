@@ -1,0 +1,124 @@
+package com.njoytrip.adapter.integration.search;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import com.njoytrip.application.attraction.provider.AttractionSearch.Area;
+import com.njoytrip.application.attraction.provider.AttractionSearch.Criteria;
+import com.njoytrip.application.common.BusinessException;
+import com.njoytrip.domain.attraction.enums.AttractionType;
+
+class ElasticsearchAttractionSearchTest {
+
+	private static final String URL = "http://localhost:9200/njoytrip-attractions/_search";
+	private static final String HIT = """
+		{"_source":{"attractionId":41,"name":"서울숲","address":"서울특별시 성동구","type":"TOURIST_SPOT",
+		"location":{"lat":37.54,"lon":127.03}},"sort":[0.6,41]}
+		""";
+	private final RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:9200");
+	private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+	private final ElasticsearchAttractionSearch search = new ElasticsearchAttractionSearch(builder.build());
+
+	@Test
+	void suggestsPlaceNamesAndAddresses() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.should[0].multi_match.type").value("bool_prefix"))
+			.andExpect(jsonPath("$.query.bool.should[0].multi_match.fields[3]").value("addressSuggest"))
+			.andExpect(jsonPath("$.query.bool.should[1].match_bool_prefix['name.compact']").value("서울 숲"))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		var results = search.suggest("서울 숲", null);
+
+		assertThat(results).singleElement().satisfies(result -> {
+			assertThat(result.name()).isEqualTo("서울숲");
+			assertThat(result.address()).isEqualTo("서울특별시 성동구");
+		});
+		server.verify();
+	}
+
+	@Test
+	void searchesByKeywordAndReturnsCursor() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.filter[0].term.type").value("TOURIST_SPOT"))
+			.andExpect(jsonPath("$.query.bool.filter[1].geo_bounding_box").doesNotExist())
+			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.location.lat").value(37.5))
+			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.distance").value(org.hamcrest.Matchers.startsWith("106.")))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[0].multi_match.query").value("서울숲"))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[0].multi_match.fields[3]").value("description^0.5"))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[1].match['name.compact'].query").value("서울숲"))
+			.andExpect(jsonPath("$.size").value(2))
+			.andRespond(withSuccess(hits(HIT + "," + HIT), MediaType.APPLICATION_JSON));
+
+		var page = search.find(new Criteria("서울숲", AttractionType.TOURIST_SPOT,
+			new Area(38, 37, 128, 127, 37.5, 127.5), null, 1));
+
+		assertThat(page.hasNext()).isTrue();
+		assertThat(page.nextCursor()).isEqualTo("0.6,41");
+		assertThat(page.content()).singleElement().satisfies(result -> assertThat(result.distanceKm()).isEqualTo(0.6));
+		server.verify();
+	}
+
+	@Test
+	void setsAFiveKilometerMinimumForKeywordSearch() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.filter[0].geo_distance.distance").value("5.0km"))
+			.andExpect(jsonPath("$.query.bool.filter[1]").doesNotExist())
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		search.find(new Criteria("공원", null, new Area(37.551, 37.549, 127.041, 127.039, 37.55, 127.04), null, 20));
+
+		server.verify();
+	}
+
+	@Test
+	void ordersViewportResultsByCenterAndContinuesAfterCursor() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.filter[0].geo_bounding_box.location.top_left.lat").value(38))
+			.andExpect(jsonPath("$.query.bool.filter[1]").doesNotExist())
+			.andExpect(jsonPath("$.sort[0]._geo_distance.location.lat").value(37.5))
+			.andExpect(jsonPath("$.sort[0]._geo_distance.order").value("asc"))
+			.andExpect(jsonPath("$.search_after[0]").value(0.3))
+			.andExpect(jsonPath("$.search_after[1]").value(52))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		var page = search.find(new Criteria("", null, new Area(38, 37, 128, 127, 37.5, 127), "0.3,52", 20));
+
+		assertThat(page.hasNext()).isFalse();
+		assertThat(page.nextCursor()).isNull();
+		assertThat(page.content()).singleElement().satisfies(result -> assertThat(result.distanceKm()).isEqualTo(0.6));
+		server.verify();
+	}
+
+	@Test
+	void searchesNationwideByRelevance() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.sort[0]._score").value("desc"))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		var page = search.find(new Criteria("", null, null, null, 20));
+
+		assertThat(page.content()).singleElement().satisfies(result -> assertThat(result.distanceKm()).isNull());
+		server.verify();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"bad", "broken,2", "NaN,1", "-1,1", "1,0", "Infinity,1"})
+	void rejectsInvalidCursor(String cursor) {
+		assertThatThrownBy(() -> search.find(new Criteria("", null, null, cursor, 20)))
+			.isInstanceOf(BusinessException.class);
+	}
+
+	private String hits(String items) {
+		return "{\"hits\":{\"hits\":[" + items + "]}}";
+	}
+}

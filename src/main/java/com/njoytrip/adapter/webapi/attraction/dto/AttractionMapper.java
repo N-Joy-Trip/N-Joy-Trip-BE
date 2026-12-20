@@ -1,5 +1,6 @@
 package com.njoytrip.adapter.webapi.attraction.dto;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.njoytrip.adapter.webapi.attraction.dto.request.ArticleCreateRequest;
@@ -7,9 +8,9 @@ import com.njoytrip.adapter.webapi.attraction.dto.request.AttractionCreateReques
 import com.njoytrip.adapter.webapi.attraction.dto.request.AttractionUpdateRequest;
 import com.njoytrip.adapter.webapi.attraction.dto.response.ArticleResponse;
 import com.njoytrip.adapter.webapi.attraction.dto.response.AttractionResponse;
+import com.njoytrip.adapter.webapi.attraction.dto.response.AttractionResponse.Fact;
 import com.njoytrip.adapter.webapi.attraction.dto.response.AttractionSummaryResponse;
 import com.njoytrip.domain.attraction.Article;
-import com.njoytrip.application.attraction.AttractionDetails;
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.Coordinate;
 import com.njoytrip.domain.attraction.OperatingInfo;
@@ -48,20 +49,16 @@ public final class AttractionMapper {
 	}
 
 	public static AttractionResponse toResponse(Attraction attraction, List<Article> articles) {
-		return toResponse(attraction, articles, new AttractionDetails(attraction.getDescription(), attraction.getOperatingInfo()));
-	}
-
-	public static AttractionResponse toResponse(Attraction attraction, List<Article> articles, AttractionDetails details) {
-		OperatingInfo info = details.operatingInfo();
+		OperatingInfo info = attraction.getOperatingInfo();
 		if (info == null) {
 			info = new OperatingInfo(null, null, null, null);
 		}
 		return new AttractionResponse(
-			attraction.getId(), attraction.getContentId(), attraction.getName(), details.description(),
+			attraction.getId(), attraction.getContentId(), attraction.getName(), attraction.getDescription(),
 			imageUrl(attraction.getImage()), attraction.getType(),
 			attraction.getCoordinate().latitude(), attraction.getCoordinate().longitude(),
 			attraction.getAddress(), info.operatingHours(), info.closedDays(),
-			info.phoneNumber(), info.parkingAvailable(), details.facts(),
+			info.phoneNumber(), info.parkingAvailable(), operatingFacts(info),
 			articles.stream().map(article -> new ArticleResponse(article.getUrl(), article.getTitle(),
 				imageUrl(article.getImage()), article.getPublishedAt())).toList());
 	}
@@ -70,6 +67,29 @@ public final class AttractionMapper {
 		return new AttractionSummaryResponse(attraction.getId(), attraction.getName(), attraction.getAddress(),
 			imageUrl(attraction.getImage()), attraction.getCoordinate().latitude(),
 			attraction.getCoordinate().longitude(), attraction.getType());
+	}
+
+	private static List<Fact> operatingFacts(OperatingInfo info) {
+		var facts = new ArrayList<Fact>();
+		addFact(facts, "운영 기간", info.operatingPeriod());
+		addFact(facts, "예약 안내", info.reservationGuide());
+		addFact(facts, "부대시설", info.facilities());
+		String start = info.eventStartDate();
+		String end = info.eventEndDate();
+		if (start != null && end != null && !start.equals(end)) {
+			addFact(facts, "행사 기간", start + " ~ " + end);
+		} else {
+			addFact(facts, "행사 날짜", start);
+		}
+		addFact(facts, "행사 장소", info.eventPlace());
+		addFact(facts, "이용요금", info.usageFee());
+		return List.copyOf(facts);
+	}
+
+	private static void addFact(List<Fact> facts, String label, String value) {
+		if (value != null) {
+			facts.add(new Fact(label, value));
+		}
 	}
 
 	private static List<Article> toArticles(List<ArticleCreateRequest> requests) {

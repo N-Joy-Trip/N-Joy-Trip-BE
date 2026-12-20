@@ -39,3 +39,12 @@ attraction:
   article:
     cron: "-"
     batch-size: 20
+    request-delay-ms: 0
+    source:
+      sitemap-url: https://example.test/articles.xml
+      detail-url: https://example.test/call
+      article-url: https://example.test/article
+      detail-command: TEST_DETAIL
+      detail-type-id: test-type
+      connect-timeout: 5s
+      read-timeout: 15s

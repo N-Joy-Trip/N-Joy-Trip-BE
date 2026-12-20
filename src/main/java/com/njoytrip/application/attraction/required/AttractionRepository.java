@@ -13,6 +13,7 @@ import com.njoytrip.domain.attraction.enums.AttractionType;
 import com.njoytrip.domain.attraction.Attraction;
 
 public interface AttractionRepository extends Repository<Attraction, Long> {
+	List<Attraction> findAll();
 
 	Optional<Attraction> findById(Long id);
 

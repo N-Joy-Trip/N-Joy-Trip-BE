@@ -45,9 +45,17 @@ auth:
   onboarding-session-ttl: 30m
 
 attraction:
+  search:
+    enabled: ${ATTRACTION_SEARCH_ENABLED:false}
+    url: ${ATTRACTION_SEARCH_URL:${ELASTICSEARCH_URL:http://127.0.0.1:9200}}
+    signing-region: ${ATTRACTION_SEARCH_SIGNING_REGION:}
+    reindex-on-startup: ${ATTRACTION_SEARCH_REINDEX:false}
   tour-api:
     base-url: https://apis.data.go.kr/B551011/KorService2
     service-key: ${TOUR_API_KEY:}
+  detail:
+    batch-size: ${ATTRACTION_DETAIL_BATCH_SIZE:20}
+    request-delay: ${ATTRACTION_DETAIL_REQUEST_DELAY:1s}
   article:
     cron: "0 0 3 * * MON"
     batch-size: 20

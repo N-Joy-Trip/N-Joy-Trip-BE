@@ -33,6 +33,20 @@ services:
     volumes:
       - localstack-data:/var/lib/localstack
 
+  elasticsearch:
+    profiles: [search]
+    build: ./infra/search
+    container_name: njoytrip-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+
 volumes:
+  elasticsearch-data:
   redis-data:
   localstack-data:

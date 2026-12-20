@@ -54,7 +54,7 @@ public class AttractionApi {
 	public ResponseEntity<AttractionResponse> findById(@PathVariable Long attractionId) {
 		Attraction attraction = attractionFinder.findById(attractionId);
 		return ResponseEntity.ok(AttractionMapper.toResponse(attraction,
-			attractionFinder.findArticles(attractionId), attractionFinder.findDetails(attraction)));
+			attractionFinder.findArticles(attractionId)));
 	}
 
 	@PatchMapping("/{attractionId}")

@@ -9,15 +9,17 @@ import java.util.Optional;
 
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
-import com.njoytrip.application.attraction.AttractionDetails.Fact;
 import com.njoytrip.application.attraction.required.AttractionDetailsSource;
+import com.njoytrip.application.attraction.required.AttractionDetailsSourceException;
 import com.njoytrip.domain.attraction.OperatingInfo;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -62,66 +64,56 @@ class AttractionApiClient implements AttractionDetailsSource {
 
 	@Override
 	public Optional<String> findOverview(String contentId) {
-		return findDetail(requestUri("/detailCommon2"), contentId)
-			.map(item -> text(item, "overview"));
+		var items = findItems(requestUri("/detailCommon2"), contentId);
+		return Optional.ofNullable(text(items.path(0), "overview"));
 	}
 
 	@Override
-	public Optional<OperatingDetails> findOperatingInfo(String contentId, AttractionType attractionType) {
+	public Optional<OperatingInfo> findOperatingInfo(String contentId, AttractionType attractionType) {
 		TourContentType type = TourContentType.from(attractionType);
 		var items = findItems(requestUri("/detailIntro2").queryParam("contentTypeId", type.getId()), contentId);
-		if (items.isEmpty() || items.get().isEmpty()) {
+		if (items.isEmpty()) {
 			if (type == TourContentType.LEISURE_SPORTS) {
-				return leisureFacts(contentId, type);
+				return leisureInfo(contentId, type);
 			}
 			return Optional.empty();
 		}
 
-		JsonNode item = items.get().path(0);
+		JsonNode item = items.path(0);
 		var info = new OperatingInfo(text(item, type.getPhoneField()), openingHours(item, type),
 			text(item, type.getClosedDaysField()), parking(text(item, type.getParkingField())));
-		return Optional.of(new OperatingDetails(info, additionalFacts(item, type)));
+		return Optional.of(operatingInfo(info, item, type));
 	}
 
-	private Optional<OperatingDetails> leisureFacts(String contentId, TourContentType type) {
-		return findItems(requestUri("/detailInfo2").queryParam("contentTypeId", type.getId()), contentId)
-			.map(items -> {
-				List<Fact> facts = new ArrayList<>();
-				for (JsonNode item : items) {
-					String label = text(item, "infoname");
-					if ("이용요금".equals(label) || "부대시설".equals(label) || "예약안내".equals(label)) {
-						addFact(facts, label, text(item, "infotext"));
-					}
-				}
-				return new OperatingDetails(new OperatingInfo(null, null, null, null), facts);
-			});
-	}
-
-	private List<Fact> additionalFacts(JsonNode item, TourContentType type) {
-		List<Fact> facts = new ArrayList<>();
-		if (type == TourContentType.LEISURE_SPORTS) {
-			addFact(facts, "운영 기간", text(item, "openperiod"));
-			addFact(facts, "예약 안내", text(item, "reservation"));
-			addFact(facts, "이용요금", text(item, "usefeeleports"));
-		}
-		if (type == TourContentType.FESTIVAL) {
-			String start = formatDate(text(item, "eventstartdate"));
-			String end = formatDate(text(item, "eventenddate"));
-			if (start != null && end != null && !start.equals(end)) {
-				addFact(facts, "행사 기간", start + " ~ " + end);
-			} else if (start != null) {
-				addFact(facts, "행사 날짜", start);
+	private Optional<OperatingInfo> leisureInfo(String contentId, TourContentType type) {
+		var items = findItems(requestUri("/detailInfo2").queryParam("contentTypeId", type.getId()), contentId);
+		Map<String, String> values = new LinkedHashMap<>();
+		for (JsonNode item : items) {
+			String label = text(item, "infoname");
+			String value = text(item, "infotext");
+			if (label != null && value != null) {
+				values.merge(label.replace(" ", ""), value, (first, next) -> first + "\n" + next);
 			}
-			addFact(facts, "행사 장소", text(item, "eventplace"));
-			addFact(facts, "이용요금", text(item, "usetimefestival"));
 		}
-		return facts;
+		String reservation = values.get("예약안내");
+		String fee = values.get("이용요금");
+		String facilities = values.get("부대시설");
+		if (reservation == null && fee == null && facilities == null) {
+			return Optional.empty();
+		}
+		return Optional.of(new OperatingInfo(null, null, null, null, null, reservation, fee, facilities, null, null, null));
 	}
 
-	private void addFact(List<Fact> facts, String label, String value) {
-		if (value != null) {
-			facts.add(new Fact(label, value));
-		}
+	private OperatingInfo operatingInfo(OperatingInfo info, JsonNode item, TourContentType type) {
+		return switch (type) {
+			case LEISURE_SPORTS -> new OperatingInfo(info.phoneNumber(), info.operatingHours(), info.closedDays(),
+				info.parkingAvailable(), text(item, "openperiod"), text(item, "reservation"),
+				text(item, "usefeeleports"), null, null, null, null);
+			case FESTIVAL -> new OperatingInfo(info.phoneNumber(), info.operatingHours(), info.closedDays(),
+				info.parkingAvailable(), null, null, text(item, "usetimefestival"), null,
+				formatDate(text(item, "eventstartdate")), formatDate(text(item, "eventenddate")), text(item, "eventplace"));
+			default -> info;
+		};
 	}
 
 	private String formatDate(String date) {
@@ -131,13 +123,9 @@ class AttractionApiClient implements AttractionDetailsSource {
 		return date.substring(0, 4) + "." + date.substring(4, 6) + "." + date.substring(6);
 	}
 
-	private Optional<JsonNode> findDetail(UriComponentsBuilder builder, String contentId) {
-		return findItems(builder, contentId).map(items -> items.path(0)).filter(JsonNode::isObject);
-	}
-
-	private Optional<JsonNode> findItems(UriComponentsBuilder builder, String contentId) {
+	private JsonNode findItems(UriComponentsBuilder builder, String contentId) {
 		if (!isConfigured()) {
-			return Optional.empty();
+			throw new AttractionDetailsSourceException("TOUR_API_KEY가 설정되지 않았습니다.");
 		}
 		URI uri = builder.queryParam("contentId", "{contentId}")
 			.encode()
@@ -147,15 +135,22 @@ class AttractionApiClient implements AttractionDetailsSource {
 			JsonNode detail = restClient.get().uri(uri).retrieve().body(JsonNode.class);
 			if (detail != null) {
 				JsonNode response = detail.path("response");
-				JsonNode items = response.path("body").path("items").path("item");
-				if ("0000".equals(response.path("header").path("resultCode").asString("")) && items.isArray()) {
-					return Optional.of(items);
+				JsonNode items = response.path("body").path("items");
+				if ("0000".equals(response.path("header").path("resultCode").asString(""))) {
+					if (items.path("item").isArray()) {
+						return items.path("item");
+					}
+					if (items.isString() && items.asString().isBlank()) {
+						return JsonNodeFactory.instance.arrayNode();
+					}
 				}
 			}
+		} catch (RestClientResponseException exception) {
+			throw new AttractionDetailsSourceException("TourAPI HTTP 상태=" + exception.getStatusCode().value());
 		} catch (RestClientException exception) {
-			log.warn("TourAPI 관광지 상세 조회 실패 contentId={}", contentId);
+			throw new AttractionDetailsSourceException("TourAPI 호출 실패 유형=" + exception.getClass().getSimpleName());
 		}
-		return Optional.empty();
+		throw new AttractionDetailsSourceException("TourAPI 상세 응답 형식 또는 결과 코드 오류");
 	}
 
 	private String openingHours(JsonNode item, TourContentType type) {

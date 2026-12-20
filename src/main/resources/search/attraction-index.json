@@ -1,0 +1,39 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "-1",
+    "analysis": {
+      "normalizer": {"fold_case": {"type": "custom", "filter": ["lowercase"]}},
+      "char_filter": {
+        "remove_spaces": {"type": "pattern_replace", "pattern": "(?U)\\s+", "replacement": ""}
+      },
+      "analyzer": {
+        "compact_name": {"tokenizer": "keyword", "char_filter": ["remove_spaces"], "filter": ["lowercase"]}
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "attractionId": {"type": "long"},
+      "name": {
+        "type": "text",
+        "analyzer": "nori",
+        "copy_to": "nameSuggest",
+        "fields": {
+          "exact": {"type": "keyword", "normalizer": "fold_case"},
+          "compact": {"type": "text", "analyzer": "compact_name", "index_prefixes": {}}
+        }
+      },
+      "nameSuggest": {"type": "search_as_you_type", "analyzer": "nori"},
+      "address": {"type": "text", "analyzer": "nori", "copy_to": "addressSuggest"},
+      "addressSuggest": {"type": "search_as_you_type", "analyzer": "nori"},
+      "description": {"type": "text", "analyzer": "nori"},
+      "type": {"type": "keyword"},
+      "categoryName": {"type": "text", "analyzer": "nori"},
+      "imageUrl": {"type": "keyword", "index": false, "doc_values": false},
+      "location": {"type": "geo_point"}
+    }
+  }
+}

@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,12 +26,14 @@ public class AttractionModifyService implements AttractionRegister {
 	private final AttractionRepository attractionRepository;
 	private final ArticleRepository articleRepository;
 	private final AttractionArticleRepository attractionArticleRepository;
+	private final ApplicationEventPublisher events;
 
 	@Override
 	public Attraction create(Attraction attraction, List<Article> articles) {
 		validateContentId(attraction.getContentId());
 		Attraction savedAttraction = attractionRepository.save(attraction);
 		saveArticles(savedAttraction, articles);
+		events.publishEvent(new AttractionSearchChanged(savedAttraction.getId()));
 		return savedAttraction;
 	}
 
@@ -44,6 +47,7 @@ public class AttractionModifyService implements AttractionRegister {
 
 		attractionArticleRepository.deleteAllByAttractionId(attractionId);
 		saveArticles(attraction, articles);
+		events.publishEvent(new AttractionSearchChanged(attractionId));
 		return attraction;
 	}
 
@@ -53,6 +57,7 @@ public class AttractionModifyService implements AttractionRegister {
 			.orElseThrow(() -> new BusinessException(AttractionErrorCode.ATTRACTION_NOT_FOUND));
 		attractionArticleRepository.deleteAllByAttractionId(attractionId);
 		attractionRepository.delete(attraction);
+		events.publishEvent(new AttractionSearchChanged(attractionId));
 	}
 
 	private void saveArticles(Attraction attraction, List<Article> articles) {

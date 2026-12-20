@@ -1,22 +1,36 @@
 package com.njoytrip.application.attraction.required;
 
 import java.util.Collection;
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
-import com.njoytrip.domain.attraction.Attraction;
+import jakarta.persistence.LockModeType;
 
 public interface AttractionRepository extends Repository<Attraction, Long> {
 	List<Attraction> findAll();
 
 	Optional<Attraction> findById(Long id);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select attraction from Attraction attraction where attraction.id = :id")
+	Optional<Attraction> findForDetailsUpdate(@Param("id") Long id);
+
+	@Query(value = """
+		select * from attraction
+		where regexp_like(content_id, '^[0-9]+$')
+		and details_synced_at is null
+		order by id
+		""", nativeQuery = true)
+	List<Attraction> findPendingDetails(Pageable pageable);
 
 	Attraction save(Attraction attraction);
 

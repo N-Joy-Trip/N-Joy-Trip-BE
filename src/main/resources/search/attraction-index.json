@@ -35,6 +35,7 @@
       "nameSuggest": {"type": "search_as_you_type", "analyzer": "nori"},
       "address": {"type": "text", "analyzer": "nori", "copy_to": "addressSuggest"},
       "addressJamo": {"type": "keyword", "doc_values": false},
+      "addressPrefixJamo": {"type": "keyword", "doc_values": false},
       "addressSuggest": {"type": "search_as_you_type", "analyzer": "nori"},
       "description": {"type": "text", "analyzer": "nori"},
       "type": {"type": "keyword"},

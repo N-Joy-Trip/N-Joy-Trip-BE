@@ -6,6 +6,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.text.Normalizer;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -107,6 +109,31 @@ class ElasticsearchAttractionSearchTest {
 		search.suggest("동일료180길", null);
 
 		server.verify();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"공능", "속쵸", "헤운"})
+	void searchesAndSuggestsTwoSyllableAddressTypos(String query) {
+		String expected = Normalizer.normalize(query, Normalizer.Form.NFD);
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.must[0].bool.should[3].fuzzy.addressPrefixJamo.value")
+				.value(expected))
+			.andRespond(withSuccess(hits(""), MediaType.APPLICATION_JSON));
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.should[3].fuzzy.addressPrefixJamo.fuzziness")
+				.value(1))
+			.andRespond(withSuccess(hits(""), MediaType.APPLICATION_JSON));
+
+		search.find(new Criteria(query, null, null, null, 20));
+		search.suggest(query, null);
+
+		server.verify();
+	}
+
+	@Test
+	void indexesAddressPrefixesAcrossRegionsAndRoads() {
+		assertThat(ElasticsearchAttractionSearch.addressPrefixJamo("강원특별자치도 속초시 엑스포로 31 (교동)"))
+			.containsExactly("강원", "속초", "엑스", "교동");
 	}
 
 	@Test

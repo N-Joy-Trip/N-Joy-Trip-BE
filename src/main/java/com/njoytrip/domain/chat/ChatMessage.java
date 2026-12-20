@@ -1,0 +1,75 @@
+package com.njoytrip.domain.chat;
+
+import static java.util.Objects.requireNonNull;
+
+import java.time.LocalDateTime;
+
+import org.hibernate.annotations.CurrentTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+import org.hibernate.generator.EventType;
+import org.hibernate.type.SqlTypes;
+
+import com.njoytrip.domain.AbstractEntity;
+import com.njoytrip.domain.chat.enums.ChatMessageStatus;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Table(name = "chat_message")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class ChatMessage extends AbstractEntity {
+
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "room_id", nullable = false, updatable = false)
+	@OnDelete(action = OnDeleteAction.CASCADE)
+	private ChatRoom room;
+
+	@Column(nullable = false, length = 2000)
+	private String question;
+
+	@Column(columnDefinition = "TEXT")
+	private String answer;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(nullable = false, length = 20)
+	private ChatMessageStatus status;
+
+	@Column(nullable = false)
+	private int attemptCount;
+
+	@CurrentTimestamp(event = EventType.INSERT)
+	@Column(nullable = false)
+	private LocalDateTime nextDispatchAt;
+
+	private LocalDateTime processingUntil;
+
+	@Column(nullable = false, updatable = false)
+	private LocalDateTime createdAt;
+
+	public static ChatMessage create(ChatRoom room, String question) {
+		ChatMessage message = new ChatMessage();
+		message.room = requireNonNull(room);
+		message.question = requireNonNull(question).strip();
+		message.status = ChatMessageStatus.PENDING;
+		message.createdAt = LocalDateTime.now();
+		return message;
+	}
+
+	public long getRoomId() {
+		return room.getId();
+	}
+}

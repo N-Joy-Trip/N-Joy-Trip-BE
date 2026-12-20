@@ -46,8 +46,17 @@ auth:
 
 attraction:
   article:
-    cron: "0 0 * * * *"
+    cron: "0 0 3 * * MON"
     batch-size: 20
+    request-delay-ms: 100
+    source:
+      sitemap-url: https://korean.visitkorea.or.kr/travel_articles_sitemap.xml
+      detail-url: https://korean.visitkorea.or.kr/call
+      article-url: https://korean.visitkorea.or.kr/detail/rem_detail.do
+      detail-command: RECOM_CONTENT_DETAIL
+      detail-type-id: b55ffe10-84c3-11e8-8165-020027310001
+      connect-timeout: 5s
+      read-timeout: 15s
 
 chat:
   enabled: ${CHAT_ENABLED:false}

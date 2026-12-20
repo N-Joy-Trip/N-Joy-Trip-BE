@@ -7,7 +7,7 @@
 | 관광지 관리·검색 | [명세](specs/003-attractions/spec.md) | [설계](specs/003-attractions/design.md) | [검증](specs/003-attractions/verification.md) |
 | 여행기사 수집 | [명세](specs/004-article-ingestion/spec.md) | [설계](specs/004-article-ingestion/design.md) | [검증](specs/004-article-ingestion/verification.md) |
 | 여행별 채팅 | [명세](specs/005-trip-chat/spec.md) | [설계](specs/005-trip-chat/design.md) | [검증](specs/005-trip-chat/verification.md) |
-| TourAPI 관광지 동기화 | [구현 전 명세](specs/006-attraction-sync/spec.md) | 예정 | 예정 |
+| TourAPI 관광지 동기화 | [명세](specs/006-attraction-sync/spec.md) | [설계](specs/006-attraction-sync/design.md) | [검증](specs/006-attraction-sync/verification.md) |
 
 [시스템 아키텍처](architecture/system-overview.md) · [운영 인프라](../infra/README.md)
 

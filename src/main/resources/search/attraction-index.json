@@ -8,8 +8,12 @@
       "char_filter": {
         "remove_spaces": {"type": "pattern_replace", "pattern": "(?U)\\s+", "replacement": ""}
       },
+      "filter": {
+        "typo_prefixes": {"type": "edge_ngram", "min_gram": 3, "max_gram": 16, "preserve_original": true}
+      },
       "analyzer": {
-        "compact_name": {"tokenizer": "keyword", "char_filter": ["remove_spaces"], "filter": ["lowercase"]}
+        "compact_name": {"tokenizer": "keyword", "char_filter": ["remove_spaces"], "filter": ["lowercase"]},
+        "typo_prefix_name": {"tokenizer": "keyword", "char_filter": ["remove_spaces"], "filter": ["lowercase", "typo_prefixes"]}
       }
     }
   },
@@ -23,11 +27,14 @@
         "copy_to": "nameSuggest",
         "fields": {
           "exact": {"type": "keyword", "normalizer": "fold_case"},
-          "compact": {"type": "text", "analyzer": "compact_name", "index_prefixes": {}}
+          "compact": {"type": "text", "analyzer": "compact_name", "index_prefixes": {}},
+          "typoPrefix": {"type": "text", "analyzer": "typo_prefix_name", "search_analyzer": "compact_name"}
         }
       },
+      "nameJamo": {"type": "keyword", "doc_values": false},
       "nameSuggest": {"type": "search_as_you_type", "analyzer": "nori"},
       "address": {"type": "text", "analyzer": "nori", "copy_to": "addressSuggest"},
+      "addressJamo": {"type": "keyword", "doc_values": false},
       "addressSuggest": {"type": "search_as_you_type", "analyzer": "nori"},
       "description": {"type": "text", "analyzer": "nori"},
       "type": {"type": "keyword"},

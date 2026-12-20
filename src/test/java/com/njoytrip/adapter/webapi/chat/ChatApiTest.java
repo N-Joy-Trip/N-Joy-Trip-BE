@@ -1,13 +1,19 @@
 package com.njoytrip.adapter.webapi.chat;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -15,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -27,12 +34,17 @@ import org.springframework.web.context.WebApplicationContext;
 import com.njoytrip.NJoyTripTestConfiguration;
 import com.njoytrip.application.auth.TokenClaims;
 import com.njoytrip.application.auth.provider.TokenFinder;
+import com.njoytrip.application.chat.ChatMessageFinished;
+import com.njoytrip.application.chat.ChatMessageProgress;
+import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.application.member.required.MemberRepository;
 import com.njoytrip.application.trip.required.TripRepository;
+import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.member.MemberFixture;
 import com.njoytrip.domain.member.Nickname;
 import com.njoytrip.domain.trip.Trip;
 
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import tools.jackson.databind.ObjectMapper;
 
@@ -45,6 +57,9 @@ class ChatApiTest {
 	@Autowired MemberRepository members;
 	@Autowired TripRepository trips;
 	@Autowired ObjectMapper json;
+	@Autowired ApplicationEventPublisher events;
+	@Autowired ChatMessageWorkRepository work;
+	@Autowired EntityManager entityManager;
 	@MockitoBean TokenFinder tokenFinder;
 
 	private MockMvc mvc;
@@ -104,6 +119,66 @@ class ChatApiTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.content").isEmpty())
 			.andExpect(jsonPath("$.hasNext").value(false));
+	}
+
+	@Test
+	void streamsAnswerAndReturnsItOnReconnect() throws Exception {
+		String messagePath = submitQuestion();
+		String streamPath = messagePath + "/events";
+		long messageId = Long.parseLong(messagePath.substring(messagePath.lastIndexOf('/') + 1));
+		var subscription = mvc.perform(get(streamPath).cookie(owner).accept(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(request().asyncStarted()).andReturn();
+
+		int attempt = work.claim(messageId, 120, 3);
+		events.publishEvent(new ChatMessageProgress(messageId, attempt, "경복궁"));
+		assertThat(work.complete(messageId, attempt, "경복궁에 가 보세요.")).isEqualTo(1);
+		entityManager.clear();
+		events.publishEvent(new ChatMessageFinished(messageId, ChatMessageStatus.COMPLETED, "경복궁에 가 보세요."));
+
+		mvc.perform(asyncDispatch(subscription))
+			.andExpect(status().isOk())
+			.andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(result -> assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+				.containsPattern("(?s)event:partial.*경복궁.*event:answer.*COMPLETED"));
+		var reconnect = mvc.perform(get(streamPath).cookie(owner).accept(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(request().asyncStarted()).andReturn();
+		mvc.perform(asyncDispatch(reconnect))
+			.andExpect(status().isOk())
+			.andExpect(content().string(containsString("COMPLETED")));
+	}
+
+	@Test
+	void rejectsStreamWithoutOwnership() throws Exception {
+		String streamPath = submitQuestion() + "/events";
+		Cookie otherMember = accessCookie(createMember());
+
+		mvc.perform(get(streamPath).accept(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(status().isUnauthorized());
+		mvc.perform(get(streamPath).cookie(otherMember).accept(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void streamsFinalFailure() throws Exception {
+		String messagePath = submitQuestion();
+		long messageId = Long.parseLong(messagePath.substring(messagePath.lastIndexOf('/') + 1));
+		var subscription = mvc.perform(get(messagePath + "/events").cookie(owner).accept(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(request().asyncStarted()).andReturn();
+
+		int attempt = work.claim(messageId, 120, 3);
+		assertThat(work.recordFailure(messageId, attempt, ChatMessageStatus.FAILED, 0)).isEqualTo(1);
+		events.publishEvent(new ChatMessageFinished(messageId, ChatMessageStatus.FAILED, null));
+
+		mvc.perform(asyncDispatch(subscription))
+			.andExpect(status().isOk())
+			.andExpect(content().string(containsString("FAILED")));
+	}
+
+	private String submitQuestion() throws Exception {
+		return mvc.perform(authenticatedPost(owner)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"추천해 줘\"}"))
+			.andExpect(status().isAccepted())
+			.andReturn().getResponse().getHeader("Location");
 	}
 
 	private MockHttpServletRequestBuilder authenticatedPost(Cookie accessCookie) throws Exception {

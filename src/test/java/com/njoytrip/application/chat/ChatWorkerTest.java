@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -47,6 +48,7 @@ class ChatWorkerTest {
 	@Autowired MemberRepository members;
 	@Autowired TripRepository trips;
 	@Autowired JdbcClient jdbc;
+	@Autowired ApplicationEventPublisher events;
 
 	private long messageId;
 
@@ -61,7 +63,7 @@ class ChatWorkerTest {
 
 	@Test
 	void savesMockAnswerOnce() {
-		var worker = new ChatWorker(work, new MockTravelChatBot());
+		var worker = new ChatWorker(work, new MockTravelChatBot(), events);
 
 		worker.processDueMessages();
 		worker.processDueMessages();
@@ -77,7 +79,7 @@ class ChatWorkerTest {
 		ChatBot bot = mock(ChatBot.class);
 		willThrow(new IllegalStateException("answer generation failed"))
 			.given(bot).streamAnswer(eq(QUESTION), eq(List.of()), any());
-		var worker = new ChatWorker(work, bot);
+		var worker = new ChatWorker(work, bot, events);
 
 		var firstAttemptStartedAt = LocalDateTime.now();
 		worker.processDueMessages();
@@ -134,7 +136,7 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		new ChatWorker(work, new MockTravelChatBot()).processDueMessages();
+		new ChatWorker(work, new MockTravelChatBot(), events).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAnswer()).isNull();

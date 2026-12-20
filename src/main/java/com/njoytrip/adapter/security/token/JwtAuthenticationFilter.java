@@ -9,6 +9,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -34,6 +35,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 	private final MemberFinder memberFinder;
 	private final SecurityErrorHandler securityErrorHandler;
 	private final PublicApiRequestMatcher publicApiRequestMatcher;
+	private final RequestAttributeSecurityContextRepository requestContext = new RequestAttributeSecurityContextRepository();
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -64,6 +66,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			SecurityContext context = SecurityContextHolder.createEmptyContext();
 			context.setAuthentication(authentication);
 			SecurityContextHolder.setContext(context);
+			requestContext.saveContext(context, request, response);
 
 		} catch (BusinessException exception) {
 			reject(request, response);

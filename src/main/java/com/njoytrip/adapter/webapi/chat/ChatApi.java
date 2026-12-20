@@ -2,6 +2,8 @@ package com.njoytrip.adapter.webapi.chat;
 
 import java.net.URI;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.njoytrip.adapter.webapi.chat.dto.ChatMapper;
 import com.njoytrip.adapter.webapi.chat.dto.request.SendMessageRequest;
@@ -33,6 +36,7 @@ public class ChatApi {
 
 	private final ChatSender chatSender;
 	private final ChatFinder chatFinder;
+	private final ChatMessageStream chatMessageStream;
 
 	@PostMapping
 	public ResponseEntity<MessageResponse> send(@AuthenticationPrincipal Long memberId, @PathVariable long planId,
@@ -57,4 +61,12 @@ public class ChatApi {
 		@PathVariable long messageId) {
 		return ResponseEntity.ok(ChatMapper.toMessageResponse(chatFinder.findMessage(memberId, planId, messageId)));
 	}
+
+	@GetMapping(path = "/{messageId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+	public ResponseEntity<SseEmitter> events(@AuthenticationPrincipal Long memberId, @PathVariable long planId,
+		@PathVariable long messageId) {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+			.body(chatMessageStream.subscribe(memberId, planId, messageId));
+	}
+
 }

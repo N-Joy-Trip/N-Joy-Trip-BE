@@ -48,3 +48,6 @@ attraction:
       detail-type-id: test-type
       connect-timeout: 5s
       read-timeout: 15s
+
+chat:
+  poll-interval: 1d

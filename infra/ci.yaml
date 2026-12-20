@@ -9,6 +9,8 @@ Parameters:
     Type: String
   BackendInstanceId:
     Type: String
+  DatabaseSecretArn:
+    Type: String
   WebBucketName:
     Type: String
   WebDistributionId:
@@ -35,6 +37,32 @@ Resources:
               runCommand:
                 - set -eu
                 - test -f /opt/njoytrip/backend.env
+                - !Sub |
+                    python3 - <<'PY'
+                    import json
+                    import os
+                    import subprocess
+
+                    path = '/opt/njoytrip/backend.env'
+                    secret = json.loads(subprocess.check_output([
+                        'aws', 'secretsmanager', 'get-secret-value',
+                        '--region', 'ap-northeast-2',
+                        '--secret-id', '${DatabaseSecretArn}',
+                        '--query', 'SecretString', '--output', 'text',
+                    ], text=True))
+                    password = secret['password']
+                    if '\n' in password or '\r' in password:
+                        raise ValueError('Database password contains a newline')
+                    with open(path) as source:
+                        lines = source.readlines()
+                    if not any(line.startswith('DB_PASSWORD=') for line in lines):
+                        raise ValueError('DB_PASSWORD is missing')
+                    with open(path + '.tmp', 'w') as target:
+                        for line in lines:
+                            target.write('DB_PASSWORD=' + password + '\n' if line.startswith('DB_PASSWORD=') else line)
+                    os.chmod(path + '.tmp', 0o600)
+                    os.replace(path + '.tmp', path)
+                    PY
                 - aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin 219336314323.dkr.ecr.ap-northeast-2.amazonaws.com
                 - 'docker pull {{ ImageUri }}'
                 - docker rm -f njoytrip-backend || true
@@ -55,7 +83,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip/N-Joy-Trip-BE:ref:refs/heads/main'
+                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip@363789883/N-Joy-Trip-BE@1480134804:ref:refs/heads/main'
       Policies:
         - PolicyName: DeployBackend
           PolicyDocument:
@@ -96,7 +124,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip/N-Joy-Trip-FE:ref:refs/heads/main'
+                token.actions.githubusercontent.com:sub: 'repo:N-Joy-Trip@363789883/N-Joy-Trip-FE@1481692077:ref:refs/heads/main'
       Policies:
         - PolicyName: DeployFrontend
           PolicyDocument:

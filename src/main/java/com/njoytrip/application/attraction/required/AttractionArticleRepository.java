@@ -12,6 +12,8 @@ import com.njoytrip.domain.attraction.AttractionArticle;
 public interface AttractionArticleRepository extends Repository<AttractionArticle, Long> {
 	AttractionArticle save(AttractionArticle attractionArticle);
 
+	boolean existsByAttractionIdAndArticleId(Long attractionId, Long articleId);
+
 	@Modifying
 	@Query("delete from AttractionArticle link where link.attraction.id = :attractionId")
 	void deleteAllByAttractionId(@Param("attractionId") Long attractionId);

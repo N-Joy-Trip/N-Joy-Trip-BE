@@ -8,6 +8,11 @@ spring:
             client-secret: test-client-secret
   flyway:
     enabled: false
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: always
   jpa:
     hibernate:
       ddl-auto: create-drop
@@ -29,3 +34,24 @@ cloud:
     s3:
       region: ap-northeast-2
       bucket: njoytrip-test
+
+attraction:
+  tour-api:
+    base-url: https://example.test/tour-api
+    service-key: ""
+  article:
+    cron: "-"
+    batch-size: 20
+    request-delay-ms: 0
+    source:
+      sitemap-url: https://example.test/articles.xml
+      detail-url: https://example.test/call
+      article-url: https://example.test/article
+      image-url: https://example.test/img/call
+      detail-command: TEST_DETAIL
+      detail-type-id: test-type
+      connect-timeout: 5s
+      read-timeout: 15s
+
+chat:
+  poll-interval: 1d

@@ -9,6 +9,7 @@ import com.njoytrip.adapter.webapi.attraction.dto.response.ArticleResponse;
 import com.njoytrip.adapter.webapi.attraction.dto.response.AttractionResponse;
 import com.njoytrip.adapter.webapi.attraction.dto.response.AttractionSummaryResponse;
 import com.njoytrip.domain.attraction.Article;
+import com.njoytrip.application.attraction.AttractionDetails;
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.Coordinate;
 import com.njoytrip.domain.attraction.OperatingInfo;
@@ -47,16 +48,20 @@ public final class AttractionMapper {
 	}
 
 	public static AttractionResponse toResponse(Attraction attraction, List<Article> articles) {
-		OperatingInfo info = attraction.getOperatingInfo();
+		return toResponse(attraction, articles, new AttractionDetails(attraction.getDescription(), attraction.getOperatingInfo()));
+	}
+
+	public static AttractionResponse toResponse(Attraction attraction, List<Article> articles, AttractionDetails details) {
+		OperatingInfo info = details.operatingInfo();
 		if (info == null) {
 			info = new OperatingInfo(null, null, null, null);
 		}
 		return new AttractionResponse(
-			attraction.getId(), attraction.getContentId(), attraction.getName(), attraction.getDescription(),
+			attraction.getId(), attraction.getContentId(), attraction.getName(), details.description(),
 			imageUrl(attraction.getImage()), attraction.getType(),
 			attraction.getCoordinate().latitude(), attraction.getCoordinate().longitude(),
 			attraction.getAddress(), info.operatingHours(), info.closedDays(),
-			info.phoneNumber(), info.parkingAvailable(),
+			info.phoneNumber(), info.parkingAvailable(), details.facts(),
 			articles.stream().map(article -> new ArticleResponse(article.getUrl(), article.getTitle(),
 				imageUrl(article.getImage()), article.getPublishedAt())).toList());
 	}

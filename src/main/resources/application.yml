@@ -48,3 +48,6 @@ attraction:
   article:
     cron: "0 0 * * * *"
     batch-size: 20
+
+chat:
+  enabled: ${CHAT_ENABLED:false}

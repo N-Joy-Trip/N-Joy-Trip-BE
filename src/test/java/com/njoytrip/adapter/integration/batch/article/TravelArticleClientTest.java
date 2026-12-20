@@ -1,4 +1,4 @@
-package com.njoytrip.adapter.integration.article;
+package com.njoytrip.adapter.integration.batch.article;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,7 +23,7 @@ class TravelArticleClientTest {
 
 	private final TravelArticleProperties properties = new TravelArticleProperties(
 		URI.create("https://example.test/articles.xml"), URI.create("https://example.test/call"),
-		URI.create("https://example.test/article"), "TEST_DETAIL", "test-type",
+		URI.create("https://example.test/article"), URI.create("https://example.test/img/call"), "TEST_DETAIL", "test-type",
 		Duration.ofSeconds(5), Duration.ofSeconds(15));
 	private final RestClient.Builder builder = RestClient.builder();
 	private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
@@ -40,7 +40,7 @@ class TravelArticleClientTest {
 			.andExpect(content().string("cmd=TEST_DETAIL&cotid=" + COT_ID + "&otdid=test-type"))
 			.andRespond(withSuccess("""
 				{"body":{"detail":{"title":"경기도 광주 여행","createTime":"20170522125727",
-				"imgPath":"photo-id"},"subArticle":[{"articleTitle":"<b>곤지암도자공원</b>"},
+				"imgPath":"5679ee3e-5b7a-4052-929d-4d846a2bfa8f"},"subArticle":[{"articleTitle":"<b>곤지암도자공원</b>"},
 				{"articleTitle":" "},{"articleBody":"사진"}]}}
 				""", MediaType.APPLICATION_JSON));
 
@@ -49,6 +49,8 @@ class TravelArticleClientTest {
 		assertThat(article.cotId()).isEqualTo(COT_ID);
 		assertThat(article.url()).isEqualTo("https://example.test/article?cotid=" + COT_ID);
 		assertThat(article.title()).isEqualTo("경기도 광주 여행");
+		assertThat(article.imageUrl()).isEqualTo(
+			"https://example.test/img/call?cmd=VIEW&id=5679ee3e-5b7a-4052-929d-4d846a2bfa8f");
 		assertThat(article.publishedAt()).isEqualTo(LocalDateTime.of(2017, 5, 22, 12, 57, 27));
 		assertThat(article.placeHeadings()).containsExactly("곤지암도자공원");
 		server.verify();
@@ -91,7 +93,9 @@ class TravelArticleClientTest {
 			{"body":{"detail":{"title":"광주 여행","createTime":"20170522125727"}}}
 			""");
 
-		assertThat(client.fetch(COT_ID).placeHeadings()).isEmpty();
+		var article = client.fetch(COT_ID);
+		assertThat(article.placeHeadings()).isEmpty();
+		assertThat(article.imageUrl()).isNull();
 	}
 
 	private void expectDetail(String json) {

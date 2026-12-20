@@ -1,5 +1,6 @@
 package com.njoytrip.application.attraction.required;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.List;
 
@@ -22,6 +23,8 @@ public interface AttractionRepository extends Repository<Attraction, Long> {
 	void delete(Attraction attraction);
 
 	Optional<Attraction> findByContentId(String contentId);
+
+	List<Attraction> findByContentIdIn(Collection<String> contentIds);
 
 	@Query("""
 		select attraction from Attraction attraction

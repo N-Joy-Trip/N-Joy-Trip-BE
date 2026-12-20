@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.njoytrip.application.attraction.provider.AttractionFinder;
+import com.njoytrip.application.attraction.AttractionDetails;
 import com.njoytrip.application.attraction.AttractionSlice;
 import com.njoytrip.application.attraction.provider.AttractionRegister;
 import com.njoytrip.domain.attraction.Article;
@@ -56,6 +57,8 @@ class AttractionApiTest {
 		given(finder.search("서울", AttractionType.TOURIST_SPOT, null, 20))
 			.willReturn(new AttractionSlice(List.of(attraction), null, false));
 		given(finder.findById(1L)).willReturn(attraction);
+		given(finder.findDetails(attraction)).willReturn(new AttractionDetails("TourAPI 관광지 소개",
+			new OperatingInfo(null, "09:00–18:00", "월요일", true)));
 		given(finder.findArticles(1L)).willReturn(List.of(article()));
 
 		mvc.perform(get("/api/attractions").param("name", "서울").param("type", "TOURIST_SPOT"))
@@ -64,6 +67,8 @@ class AttractionApiTest {
 			.andExpect(jsonPath("$.hasNext").value(false));
 		mvc.perform(get("/api/attractions/1"))
 			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.description").value("TourAPI 관광지 소개"))
+			.andExpect(jsonPath("$.operatingHours").value("09:00–18:00"))
 			.andExpect(jsonPath("$.articles[0].url").value("https://example.com/news"));
 	}
 

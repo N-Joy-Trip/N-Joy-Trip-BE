@@ -1,10 +1,11 @@
-package com.njoytrip.adapter.integration.article;
+package com.njoytrip.adapter.integration.batch.article;
 
 import java.io.StringReader;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -88,8 +89,28 @@ public class TravelArticleClient {
 			.queryParam("cotid", cotId)
 			.build()
 			.toUriString();
-		return new TravelArticle(cotId, url, detail.title(),
+		return new TravelArticle(cotId, url, detail.title(), representativeImageUrl(detail.imgPath()),
 			LocalDateTime.parse(detail.createTime(), DATE), readHeadings(body.subArticle()));
+	}
+
+	private String representativeImageUrl(String imgPath) {
+		if (imgPath == null || imgPath.isBlank()) {
+			return null;
+		}
+		UUID imageId;
+		try {
+			imageId = UUID.fromString(imgPath);
+		} catch (IllegalArgumentException exception) {
+			return null;
+		}
+		if (!imageId.toString().equalsIgnoreCase(imgPath)) {
+			return null;
+		}
+		return UriComponentsBuilder.fromUri(properties.imageUrl())
+			.queryParam("cmd", "VIEW")
+			.queryParam("id", imageId)
+			.build()
+			.toUriString();
 	}
 
 	private List<String> readHeadings(List<ArticleSection> sections) {
@@ -115,7 +136,7 @@ public class TravelArticleClient {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	private record ArticleDetail(String title, String createTime) {
+	private record ArticleDetail(String title, String createTime, String imgPath) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)

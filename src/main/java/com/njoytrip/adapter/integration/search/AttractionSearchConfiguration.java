@@ -6,6 +6,7 @@ import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,14 +25,23 @@ class AttractionSearchConfiguration {
 	@Bean
 	RestClient attractionSearchClient(@Value("${attraction.search.url}") String url,
 		@Value("${attraction.search.signing-region:}") String region) {
-		var requestFactory = new SimpleClientHttpRequestFactory();
-		requestFactory.setConnectTimeout(Duration.ofSeconds(2));
-		requestFactory.setReadTimeout(Duration.ofSeconds(15));
-		var client = RestClient.builder().baseUrl(url).requestFactory(requestFactory);
+		var client = RestClient.builder().baseUrl(url).requestFactory(requestFactory(Duration.ofSeconds(15)));
 		if (!region.isBlank()) {
 			client.requestInterceptor(new OpenSearchRequestSigner(DefaultCredentialsProvider.builder().build(), region));
 		}
 		return client.build();
+	}
+
+	@Bean
+	RestClient attractionIndexClient(@Qualifier("attractionSearchClient") RestClient searchClient) {
+		return searchClient.mutate().requestFactory(requestFactory(Duration.ofSeconds(60))).build();
+	}
+
+	private SimpleClientHttpRequestFactory requestFactory(Duration readTimeout) {
+		var factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofSeconds(2));
+		factory.setReadTimeout(readTimeout);
+		return factory;
 	}
 
 	@Bean

@@ -22,7 +22,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.njoytrip.application.attraction.provider.AttractionFinder;
-import com.njoytrip.application.attraction.AttractionDetails;
 import com.njoytrip.application.attraction.AttractionSlice;
 import com.njoytrip.application.attraction.provider.AttractionRegister;
 import com.njoytrip.domain.attraction.Article;
@@ -57,8 +56,6 @@ class AttractionApiTest {
 		given(finder.search("서울", AttractionType.TOURIST_SPOT, null, 20))
 			.willReturn(new AttractionSlice(List.of(attraction), null, false));
 		given(finder.findById(1L)).willReturn(attraction);
-		given(finder.findDetails(attraction)).willReturn(new AttractionDetails("TourAPI 관광지 소개",
-			new OperatingInfo(null, "09:00–18:00", "월요일", true)));
 		given(finder.findArticles(1L)).willReturn(List.of(article()));
 
 		mvc.perform(get("/api/attractions").param("name", "서울").param("type", "TOURIST_SPOT"))
@@ -86,10 +83,10 @@ class AttractionApiTest {
 	}
 
 	private Attraction attraction() {
-		Attraction attraction = Attraction.create("123", "서울 관광지", "설명",
+		Attraction attraction = Attraction.create("123", "서울 관광지", "TourAPI 관광지 소개",
 			new Image("https://example.com/image.jpg"), AttractionType.TOURIST_SPOT,
 			new Coordinate(37.5, 127.0), "서울",
-			new OperatingInfo("02-1234-1234", "09:00-18:00", "월요일", true));
+			new OperatingInfo("02-1234-1234", "09:00–18:00", "월요일", true));
 		ReflectionTestUtils.setField(attraction, "id", 1L);
 		return attraction;
 	}

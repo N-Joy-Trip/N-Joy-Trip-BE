@@ -33,6 +33,8 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 
 	static final String ALIAS = "njoytrip-attractions";
 	private static final int SUGGESTION_LIMIT = 6;
+	private static final List<Map<String, Map<String, String>>> EXCLUDED_TYPES =
+		List.of(Map.of("term", Map.of("type", AttractionType.FESTIVAL.name())));
 	private static final double MIN_KEYWORD_RADIUS_KM = 5;
 	private static final Pattern SPACES = Pattern.compile("(?U)\\s+");
 	private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
@@ -59,7 +61,7 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 		body.put("size", criteria.size() + 1);
 		body.put("track_total_hits", false);
 		body.put("_source", SUMMARY_FIELDS);
-		body.put("query", Map.of("bool", Map.of("must", List.of(textQuery(criteria.query())), "filter", filters)));
+		body.put("query", Map.of("bool", Map.of("must", List.of(textQuery(criteria.query())), "filter", filters, "must_not", EXCLUDED_TYPES)));
 		body.put("sort", List.of(primarySort(area), ID_SORT));
 		if (criteria.cursor() != null) {
 			body.put("search_after", cursor(criteria.cursor()));
@@ -88,7 +90,7 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 		List<Object> clauses = new ArrayList<>(List.of(prefix, compactPrefix, compactExactName(query), exactName));
 		addTypoMatches(clauses, query);
 		addAddressTypoMatch(clauses, query);
-		var suggestions = Map.of("bool", Map.of("filter", filters(type), "minimum_should_match", 1,
+		var suggestions = Map.of("bool", Map.of("filter", filters(type), "must_not", EXCLUDED_TYPES, "minimum_should_match", 1,
 			"should", rankMatches(query, clauses)));
 		JsonNode hits = search(Map.of("size", SUGGESTION_LIMIT, "track_total_hits", false,
 			"_source", SUMMARY_FIELDS, "query", suggestions,

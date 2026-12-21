@@ -1,5 +1,6 @@
 package com.njoytrip.application.trip;
 
+import com.njoytrip.application.attraction.AttractionErrorCode;
 import com.njoytrip.application.attraction.provider.AttractionFinder;
 import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.application.trip.required.TripPlaceRepository;
@@ -27,6 +28,9 @@ public class TripPlaceModifyService {
     public TripPlace addPlace(Long planId, Long memberId, Long attractionId) {
         Trip trip = lockOwnedTrip(planId, memberId);
         Attraction attraction = attractionFinder.findById(attractionId);
+        if (!attraction.getType().isSupported()) {
+            throw new BusinessException(AttractionErrorCode.ATTRACTION_TYPE_UNSUPPORTED);
+        }
         int nextOrder = tripPlaceRepository
                 .findMaxVisitOrderByTripIdAndVisitDateIsNull(planId) + 1;
 

@@ -70,7 +70,7 @@ class AttractionDetailPersistenceTest {
 			assertThat(finder.findById(attraction.getId()).getDetailsSyncedAt()).isNull();
 			assertThat(attractions.findPendingDetails(limit)).extracting(Attraction::getId)
 				.contains(attraction.getId()).doesNotContain(manual.getId());
-			then(source).should(never()).findOperatingInfo("987654321", AttractionType.FESTIVAL);
+			then(source).should(never()).findOperatingInfo("987654321", AttractionType.TOURIST_SPOT);
 		} finally {
 			attractions.delete(attraction);
 			attractions.delete(manual);
@@ -81,7 +81,7 @@ class AttractionDetailPersistenceTest {
 	void skipsDetailsCheckedSuccessfullyEvenWhenBlank() {
 		var attraction = attractions.save(attraction("987654322"));
 		given(source.findOverview("987654322")).willReturn(Optional.empty());
-		given(source.findOperatingInfo("987654322", AttractionType.FESTIVAL)).willReturn(Optional.empty());
+		given(source.findOperatingInfo("987654322", AttractionType.TOURIST_SPOT)).willReturn(Optional.empty());
 
 		try {
 			detailSync.sync(attraction);
@@ -98,7 +98,7 @@ class AttractionDetailPersistenceTest {
 	void syncStepFillsMissingDetails() throws Exception {
 		var attraction = attractions.save(attraction("987654323"));
 		given(source.findOverview("987654323")).willReturn(Optional.of("강변 산책길"));
-		given(source.findOperatingInfo("987654323", AttractionType.FESTIVAL))
+		given(source.findOperatingInfo("987654323", AttractionType.TOURIST_SPOT))
 			.willReturn(Optional.of(new OperatingInfo(null, "09:00", null, true, null, null, "무료", null, null, null, null)));
 
 		try {
@@ -121,7 +121,7 @@ class AttractionDetailPersistenceTest {
 	}
 
 	private Attraction attraction(String contentId) {
-		return Attraction.create(contentId, "상세 보충 테스트", null, null, AttractionType.FESTIVAL,
+		return Attraction.create(contentId, "상세 보충 테스트", null, null, AttractionType.TOURIST_SPOT,
 			new Coordinate(37.5, 127.0), "서울", new OperatingInfo(null, null, null, null));
 	}
 

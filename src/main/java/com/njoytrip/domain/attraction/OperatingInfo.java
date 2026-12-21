@@ -5,9 +5,9 @@ import jakarta.persistence.Embeddable;
 
 @Embeddable
 public record OperatingInfo(
-	@Column(length = 1024) String phoneNumber,
-	@Column(name = "operating_hours", length = 500) String operatingHours,
-	@Column(length = 500) String closedDays,
+	@Column(columnDefinition = "TEXT") String phoneNumber,
+	@Column(name = "operating_hours", columnDefinition = "TEXT") String operatingHours,
+	@Column(columnDefinition = "TEXT") String closedDays,
 	Boolean parkingAvailable,
 	@Column(columnDefinition = "TEXT") String operatingPeriod,
 	@Column(columnDefinition = "TEXT") String reservationGuide,

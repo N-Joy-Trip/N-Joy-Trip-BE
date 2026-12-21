@@ -29,6 +29,9 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.web.client.RestClient;
 
+import com.njoytrip.adapter.integration.search.AttractionVectorIndex;
+import com.njoytrip.adapter.integration.search.AttractionVectorIndex.Engine;
+
 import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
@@ -83,13 +86,21 @@ class AttractionEmbeddingJobConfig {
 		var ollama = OllamaApi.builder().baseUrl(url)
 			.restClientBuilder(RestClient.builder().requestFactory(requestFactory)).build();
 		return OllamaEmbeddingModel.builder().ollamaApi(ollama)
-			.options(OllamaEmbeddingOptions.builder().model(AttractionVectorWriter.MODEL).truncate(false).build())
+			.options(OllamaEmbeddingOptions.builder().model(AttractionVectorIndex.MODEL).truncate(false).build())
 			.build();
 	}
 
 	@Bean
-	AttractionVectorWriter attractionVectorWriter(@Qualifier("attractionEmbeddingModel") EmbeddingModel embeddingModel,
+	AttractionVectorIndex attractionVectorIndex(@Value("${attraction.embedding.engine:ELASTICSEARCH}") Engine engine,
+		@Qualifier("attractionEmbeddingModel") EmbeddingModel embeddingModel,
+		@Qualifier("attractionSearchClient") RestClient searchClient,
 		@Qualifier("attractionIndexClient") RestClient indexClient, JsonMapper jsonMapper) {
-		return new AttractionVectorWriter(embeddingModel, indexClient, jsonMapper);
+		return new AttractionVectorIndex(engine, embeddingModel, searchClient, indexClient, jsonMapper);
+	}
+
+	@Bean
+	AttractionVectorWriter attractionVectorWriter(@Qualifier("attractionEmbeddingModel") EmbeddingModel embeddingModel,
+		AttractionVectorIndex attractionVectorIndex) {
+		return new AttractionVectorWriter(embeddingModel, attractionVectorIndex);
 	}
 }

@@ -3,6 +3,12 @@ spring:
     compose:
       file: compose.local.yaml
 
+attraction:
+  embedding:
+    enabled: ${ATTRACTION_EMBEDDING_ENABLED:false}
+    ollama-url: ${ATTRACTION_EMBEDDING_OLLAMA_URL:http://127.0.0.1:11434}
+    max-items: ${ATTRACTION_EMBEDDING_MAX_ITEMS:2147483647}
+
 cloud:
   aws:
     s3:

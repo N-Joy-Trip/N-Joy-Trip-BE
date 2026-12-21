@@ -109,18 +109,8 @@ class AttractionApiClient implements AttractionDetailsSource {
 			case LEISURE_SPORTS -> new OperatingInfo(info.phoneNumber(), info.operatingHours(), info.closedDays(),
 				info.parkingAvailable(), text(item, "openperiod"), text(item, "reservation"),
 				text(item, "usefeeleports"), null, null, null, null);
-			case FESTIVAL -> new OperatingInfo(info.phoneNumber(), info.operatingHours(), info.closedDays(),
-				info.parkingAvailable(), null, null, text(item, "usetimefestival"), null,
-				formatDate(text(item, "eventstartdate")), formatDate(text(item, "eventenddate")), text(item, "eventplace"));
 			default -> info;
 		};
-	}
-
-	private String formatDate(String date) {
-		if (date == null || !date.matches("[0-9]{8}")) {
-			return date;
-		}
-		return date.substring(0, 4) + "." + date.substring(4, 6) + "." + date.substring(6);
 	}
 
 	private JsonNode findItems(UriComponentsBuilder builder, String contentId) {

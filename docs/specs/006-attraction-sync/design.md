@@ -9,7 +9,7 @@ sequenceDiagram
     participant Index as 검색 색인
 
     Job->>Sync: 관광지 동기화 시작
-    loop 전국 7개 유형
+    loop 전국 6개 유형
         Sync->>Tour: 페이지 단위 목록 조회
         Sync->>DB: contentId 기준 저장
     end

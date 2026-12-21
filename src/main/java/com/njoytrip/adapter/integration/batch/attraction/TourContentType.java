@@ -12,7 +12,6 @@ enum TourContentType {
 	TOURIST_SPOT(12, AttractionType.TOURIST_SPOT, "usetime", "restdate", "parking", "infocenter"),
 	CULTURAL_FACILITY(14, AttractionType.CULTURAL_FACILITY, "usetimeculture", "restdateculture", "parkingculture",
 		"infocenterculture"),
-	FESTIVAL(15, AttractionType.FESTIVAL, "playtime", "", "", "sponsor1tel"),
 	LEISURE_SPORTS(28, AttractionType.LEISURE_SPORTS, "usetimeleports", "restdateleports", "parkingleports",
 		"infocenterleports"),
 	ACCOMMODATION(32, AttractionType.ACCOMMODATION, "", "", "parkinglodging", "infocenterlodging"),

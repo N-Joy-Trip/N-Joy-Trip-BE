@@ -19,6 +19,7 @@ class AttractionArticleMatcher {
 	AttractionArticleMatcher(AttractionArticleRepository links, AttractionRepository attractions) {
 		this.links = links;
 		var byName = attractions.findAll().stream()
+			.filter(attraction -> attraction.getType().isSupported())
 			.collect(Collectors.groupingBy(attraction -> compact(attraction.getName())));
 		this.placesByName = byName.entrySet().stream()
 			.filter(entry -> entry.getKey().length() >= 3 && entry.getValue().size() == 1)

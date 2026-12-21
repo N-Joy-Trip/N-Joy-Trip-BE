@@ -34,6 +34,7 @@ class ElasticsearchAttractionSearchTest {
 	@Test
 	void suggestsPlaceNamesAndAddresses() {
 		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.must_not[0].term.type").value("FESTIVAL"))
 			.andExpect(jsonPath("$.query.bool.should[0].multi_match.type").value("bool_prefix"))
 			.andExpect(jsonPath("$.query.bool.should[0].multi_match.fields[3]").value("addressSuggest"))
 			.andExpect(jsonPath("$.query.bool.should[1].match_bool_prefix['name.compact']").value("서우숲"))
@@ -52,6 +53,7 @@ class ElasticsearchAttractionSearchTest {
 	@Test
 	void searchesByKeywordAndReturnsCursor() {
 		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.must_not[0].term.type").value("FESTIVAL"))
 			.andExpect(jsonPath("$.query.bool.filter[0].term.type").value("TOURIST_SPOT"))
 			.andExpect(jsonPath("$.query.bool.filter[1].geo_bounding_box").doesNotExist())
 			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.location.lat").value(37.5))

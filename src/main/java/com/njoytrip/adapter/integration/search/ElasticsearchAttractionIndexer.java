@@ -67,8 +67,9 @@ class ElasticsearchAttractionIndexer {
 		try {
 			var document = jdbcClient.sql("""
 				SELECT id, name, description, address, image_url, type, latitude, longitude
-				FROM attraction WHERE id = :id
-				""").param("id", attractionId).query(this::document).optional();
+				FROM attraction WHERE id = :id AND type <> :excludedType
+				""").param("id", attractionId).param("excludedType", AttractionType.FESTIVAL.name())
+				.query(this::document).optional();
 			if (document.isPresent()) {
 				restClient.put().uri("/" + ALIAS + "/_doc/{id}?require_alias=true", attractionId)
 					.contentType(MediaType.APPLICATION_JSON).body(document.get()).retrieve().toBodilessEntity();
@@ -133,8 +134,9 @@ class ElasticsearchAttractionIndexer {
 	private List<Document> loadBatch(long lastId) {
 		return jdbcClient.sql("""
 			SELECT id, name, description, address, image_url, type, latitude, longitude
-			FROM attraction WHERE id > :lastId ORDER BY id LIMIT :batchSize
-			""").param("lastId", lastId).param("batchSize", BATCH_SIZE).query(this::document).list();
+			FROM attraction WHERE id > :lastId AND type <> :excludedType ORDER BY id LIMIT :batchSize
+			""").param("lastId", lastId).param("excludedType", AttractionType.FESTIVAL.name())
+			.param("batchSize", BATCH_SIZE).query(this::document).list();
 	}
 
 	private Document document(ResultSet row, int position) throws SQLException {

@@ -48,6 +48,20 @@ class AttractionRepositoryTest {
 	}
 
 	@Test
+	void hidesFestivalsFromDiscoveryAndDetailSync() {
+		attractions.save(attraction("서울 관광지"));
+		var festival = attractions.save(Attraction.create("12345", "서울 축제", null, null, AttractionType.FESTIVAL,
+			new Coordinate(37.5, 127.0), "서울", new OperatingInfo(null, null, null, null)));
+		entityManager.flush();
+
+		assertThat(attractions.search(null, null, null, PageRequest.of(0, 10)))
+			.extracting(Attraction::getName).containsExactly("서울 관광지");
+		assertThat(attractions.search(null, AttractionType.FESTIVAL, null, PageRequest.of(0, 10))).isEmpty();
+		assertThat(attractions.findPendingDetails(PageRequest.of(0, 10))).isEmpty();
+		assertThat(attractions.findById(festival.getId())).isPresent();
+	}
+
+	@Test
 	void deletesOnlyLinksForRequestedAttraction() {
 		Attraction first = attractions.save(attraction("첫 관광지"));
 		Attraction second = attractions.save(attraction("둘째 관광지"));

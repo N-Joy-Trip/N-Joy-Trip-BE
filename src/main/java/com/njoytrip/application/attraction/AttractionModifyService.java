@@ -30,6 +30,7 @@ public class AttractionModifyService implements AttractionRegister {
 
 	@Override
 	public Attraction create(Attraction attraction, List<Article> articles) {
+		validateType(attraction);
 		validateContentId(attraction.getContentId());
 		Attraction savedAttraction = attractionRepository.save(attraction);
 		saveArticles(savedAttraction, articles);
@@ -42,6 +43,7 @@ public class AttractionModifyService implements AttractionRegister {
 		Attraction attraction = attractionRepository.findById(attractionId)
 			.orElseThrow(() -> new BusinessException(AttractionErrorCode.ATTRACTION_NOT_FOUND));
 
+		validateType(changes);
 		attraction.updateInfo(changes.getName(), changes.getDescription(), changes.getImage(),
 			changes.getType(), changes.getCoordinate(), changes.getAddress(), changes.getOperatingInfo());
 
@@ -70,6 +72,12 @@ public class AttractionModifyService implements AttractionRegister {
 				.orElseGet(() -> articleRepository.save(article));
 			savedArticle.update(article.getTitle(), article.getImage(), article.getPublishedAt());
 			attractionArticleRepository.save(AttractionArticle.create(attraction, savedArticle));
+		}
+	}
+
+	private void validateType(Attraction attraction) {
+		if (!attraction.getType().isSupported()) {
+			throw new BusinessException(AttractionErrorCode.ATTRACTION_TYPE_UNSUPPORTED);
 		}
 	}
 

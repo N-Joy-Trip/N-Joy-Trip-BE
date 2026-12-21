@@ -28,6 +28,6 @@ sequenceDiagram
 ```
 
 - **ING-01·02** 기본 청크 크기는 20건이고 상세 요청 간격은 100ms다. 배치 메타데이터는 Flyway V7에서 생성한다.
-- **ING-03·04** Flyway V8에서 `article.cot_id`의 유니크 제약을 추가한다. 이름이 같은 장소는 자동 연결에서 제외한다. 장소 소제목과 이름이 정확히 맞거나, 기사 제목에 다섯 글자 이상의 장소 이름과 주소의 지역명이 함께 등장할 때만 연결한다. 기존 `cotId`는 외부 상세 재호출 없이 저장된 제목으로 7개 유형에 재매칭한다. 이미 만든 연결은 유지한다.
+- **ING-03·04** Flyway V8에서 `article.cot_id`의 유니크 제약을 추가한다. 이름이 같은 장소는 자동 연결에서 제외한다. 장소 소제목과 이름이 정확히 맞거나, 기사 제목에 다섯 글자 이상의 장소 이름과 주소의 지역명이 함께 등장할 때만 연결한다. 기존 `cotId`는 외부 상세 재호출 없이 저장된 제목으로 지원하는 6개 유형에 재매칭한다. 이미 만든 연결은 유지한다.
 
 코드 · [AttractionArticleStepConfig.java](../../../src/main/java/com/njoytrip/adapter/integration/batch/article/AttractionArticleStepConfig.java) · [AttractionArticleWriter.java](../../../src/main/java/com/njoytrip/adapter/integration/batch/article/AttractionArticleWriter.java) · [Flyway V8](../../../src/main/resources/db/migration/V8__add_article_cot_id.sql)

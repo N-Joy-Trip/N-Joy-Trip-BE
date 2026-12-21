@@ -27,6 +27,7 @@ public interface AttractionRepository extends Repository<Attraction, Long> {
 	@Query(value = """
 		select * from attraction
 		where regexp_like(content_id, '^[0-9]+$')
+		and type <> 'FESTIVAL'
 		and details_synced_at is null
 		order by id
 		""", nativeQuery = true)
@@ -42,7 +43,8 @@ public interface AttractionRepository extends Repository<Attraction, Long> {
 
 	@Query("""
 		select attraction from Attraction attraction
-		where (:name is null or lower(attraction.name) like lower(concat('%', :name, '%')))
+		where attraction.type <> FESTIVAL
+		and (:name is null or lower(attraction.name) like lower(concat('%', :name, '%')))
 		and (:type is null or attraction.type = :type)
 		and (:cursor is null or attraction.id < :cursor)
 		order by attraction.id desc

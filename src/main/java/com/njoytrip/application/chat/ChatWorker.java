@@ -19,7 +19,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.njoytrip.application.chat.provider.ChatContextFinder;
-import com.njoytrip.application.chat.required.ChatBot;
+import com.njoytrip.application.chat.required.ChatQuestionInterpreter;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
@@ -39,7 +39,8 @@ public class ChatWorker {
 
 	private final ChatMessageWorkRepository work;
 	private final ChatContextFinder contexts;
-	private final ChatBot bot;
+	private final ChatQuestionInterpreter interpreter;
+	private final ChatAnswerService answerService;
 	private final Optional<ChatTripProposal> proposals;
 	private final ChatProposalCompletion proposalCompletion;
 	private final ApplicationEventPublisher events;
@@ -51,7 +52,8 @@ public class ChatWorker {
 	private final Timer queueWait;
 	private final Timer firstChunk;
 
-	public ChatWorker(ChatMessageWorkRepository work, ChatContextFinder contexts, ChatBot bot,
+	public ChatWorker(ChatMessageWorkRepository work, ChatContextFinder contexts, ChatQuestionInterpreter interpreter,
+		ChatAnswerService answerService,
 		ApplicationEventPublisher events, Optional<ChatTripProposal> proposals, ChatProposalCompletion proposalCompletion,
 		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
 		MeterRegistry meterRegistry,
@@ -60,7 +62,8 @@ public class ChatWorker {
 		this.contexts = contexts;
 		this.proposals = proposals;
 		this.proposalCompletion = proposalCompletion;
-		this.bot = bot;
+		this.interpreter = interpreter;
+		this.answerService = answerService;
 		this.events = events;
 		this.answers = answers;
 		this.dispatcher = dispatcher;
@@ -160,15 +163,19 @@ public class ChatWorker {
 		var answer = new StringBuilder();
 		try {
 			var context = contexts.findContext(id);
-			var proposal = proposals.flatMap(service -> service.propose(context)).orElse(null);
+			var question = interpreter.interpret(context);
+			var proposal = proposals.flatMap(service -> service.propose(context, question)).orElse(null);
 			if (proposal != null && proposal.draft() != null) {
 				proposalCompletion.complete(context, attempt, proposal.draft()).ifPresent(events::publishEvent);
 				return;
 			}
 			if (proposal == null) {
-				streamAnswer(id, attempt, context, answer, startedNanos);
+				streamAnswer(id, attempt, context, question, answer, startedNanos);
 			} else {
 				answer.append(proposal.message());
+			}
+			if (answer.toString().isBlank()) {
+				throw new IllegalStateException("여행 답변이 비어 있습니다.");
 			}
 		} catch (RuntimeException exception) {
 			ChatMessageStatus status = attempt == MAX_ATTEMPTS ? ChatMessageStatus.FAILED : ChatMessageStatus.PENDING;
@@ -187,8 +194,9 @@ public class ChatWorker {
 			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer));
 		}
 	}
-	private void streamAnswer(long id, int attempt, ChatContext context, StringBuilder answer, long startedNanos) {
-		bot.streamAnswer(context, chunk -> {
+	private void streamAnswer(long id, int attempt, ChatContext context, InterpretedQuestion question,
+		StringBuilder answer, long startedNanos) {
+		answerService.stream(context, question, chunk -> {
 			if (!chunk.isEmpty()) {
 				boolean first = answer.isEmpty();
 				answer.append(chunk);

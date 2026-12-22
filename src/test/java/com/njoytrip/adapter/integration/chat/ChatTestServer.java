@@ -46,6 +46,21 @@ final class ChatTestServer implements AutoCloseable {
 		});
 	}
 
+	void stream(String first, String rest, Runnable beforeRest) {
+		server.createContext(PATH, exchange -> {
+			try (exchange) {
+				request = jsonMapper.readTree(exchange.getRequestBody());
+				exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+				exchange.sendResponseHeaders(200, 0);
+				var output = exchange.getResponseBody();
+				output.write(first.getBytes(StandardCharsets.UTF_8));
+				output.flush();
+				beforeRest.run();
+				output.write(rest.getBytes(StandardCharsets.UTF_8));
+			}
+		});
+	}
+
 	void completion(String content) {
 		completion("stop", Map.of("content", content));
 	}

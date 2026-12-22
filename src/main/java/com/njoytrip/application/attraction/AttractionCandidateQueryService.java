@@ -39,8 +39,11 @@ class AttractionCandidateQueryService implements AttractionCandidateFinder {
 		int size = Math.max(20, criteria.limit() * 3);
 		List<Long> keywordIds = keywordIndex.findCandidateIds(criteria, size);
 		var scores = new LinkedHashMap<Long, Double>();
-		addScores(scores, keywordIds);
-		addScores(scores, vectorIds(criteria, size));
+		addScores(scores, keywordIds, 1);
+		int vectorWeight = criteria.ranking().vectorWeight();
+		if (vectorWeight > 0) {
+			addScores(scores, vectorIds(criteria, size), vectorWeight);
+		}
 		if (scores.isEmpty()) {
 			return List.of();
 		}
@@ -74,10 +77,10 @@ class AttractionCandidateQueryService implements AttractionCandidateFinder {
 		}
 	}
 
-	private void addScores(Map<Long, Double> scores, List<Long> ids) {
+	private void addScores(Map<Long, Double> scores, List<Long> ids, int weight) {
 		var uniqueIds = ids.stream().distinct().toList();
 		for (int i = 0; i < uniqueIds.size(); i++) {
-			scores.merge(uniqueIds.get(i), 1.0 / (RRF_CONSTANT + i + 1), Double::sum);
+			scores.merge(uniqueIds.get(i), (double) weight / (RRF_CONSTANT + i + 1), Double::sum);
 		}
 	}
 }

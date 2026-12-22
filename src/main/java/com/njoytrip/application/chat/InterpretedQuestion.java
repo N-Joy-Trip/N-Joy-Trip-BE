@@ -5,11 +5,19 @@ import java.util.Objects;
 import java.util.Optional;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
 public record InterpretedQuestion(ChatIntent intent, String searchQuery, String region, AttractionType type,
 	Integer targetDay, boolean parkingRequired, List<String> constraints, List<String> preferences,
-	boolean needsClarification, String clarificationQuestion) {
+	boolean needsClarification, String clarificationQuestion, Ranking ranking) {
+
+	public InterpretedQuestion(ChatIntent intent, String searchQuery, String region, AttractionType type,
+		Integer targetDay, boolean parkingRequired, List<String> constraints, List<String> preferences,
+		boolean needsClarification, String clarificationQuestion) {
+		this(intent, searchQuery, region, type, targetDay, parkingRequired, constraints, preferences,
+			needsClarification, clarificationQuestion, null);
+	}
 
 	public InterpretedQuestion {
 		Objects.requireNonNull(intent);
@@ -36,6 +44,8 @@ public record InterpretedQuestion(ChatIntent intent, String searchQuery, String 
 		if (needsClarification || intent == ChatIntent.OTHER) {
 			return Optional.empty();
 		}
-		return Optional.of(new Criteria(searchQuery, region, type, limit, parkingRequired));
+		Ranking searchRanking = intent == ChatIntent.PLACE_INFO
+			? Ranking.PLACE_NAME : Objects.requireNonNullElse(ranking, Ranking.BALANCED);
+		return Optional.of(new Criteria(searchQuery, region, type, limit, parkingRequired, searchRanking));
 	}
 }

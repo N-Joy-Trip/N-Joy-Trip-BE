@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Area;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Criteria;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Page;
@@ -53,7 +54,8 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 
 	@Override
 	public List<Long> findCandidateIds(AttractionCandidateFinder.Criteria criteria, int size) {
-		var query = Map.of("bool", Map.of("must", textQuery(criteria.query()), "filter", AttractionCandidateFilters.filter(criteria)));
+		var query = Map.of("bool", Map.of("must", candidateText(criteria.query(), criteria.ranking()),
+			"filter", AttractionCandidateFilters.filter(criteria)));
 		JsonNode hits = search(Map.of("size", size, "track_total_hits", false, "_source", List.of("attractionId"),
 			"query", query, "sort", List.of(Map.of("_score", "desc"), ID_SORT)));
 		List<Long> ids = new ArrayList<>(hits.size());
@@ -109,6 +111,18 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 		List<Result> results = new ArrayList<>(hits.size());
 		hits.forEach(hit -> results.add(result(hit, null)));
 		return results;
+	}
+
+	private Map<String, Object> candidateText(String query, Ranking ranking) {
+		var lexical = textQuery(query);
+		return switch (ranking) {
+			case BALANCED -> lexical;
+			case PLACE_NAME -> Map.of("bool", Map.of("must", lexical, "should",
+				Map.of("constant_score", Map.of("filter", compactExactName(query), "boost", 80))));
+			case SEMANTIC -> Map.of("bool", Map.of("should", List.of(lexical,
+				Map.of("match", Map.of("description", Map.of("query", query, "minimum_should_match", "2<70%", "boost", 3)))),
+				"minimum_should_match", 1));
+		};
 	}
 
 	private Map<String, Object> textQuery(String query) {

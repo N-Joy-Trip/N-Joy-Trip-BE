@@ -87,6 +87,7 @@ class ChatWorkerTest {
 		assertThat(message.getAnswer()).isEqualTo("가까운 관광지끼리 묶고, 운영시간과 이동 시간을 확인해 일정을 짜 보세요.");
 		assertThat(message.getAttemptCount()).isEqualTo(1);
 		assertThat(meterRegistry.get("chat.worker.queue.wait").timer().count()).isEqualTo(1);
+		assertThat(meterRegistry.get("chat.worker.first.chunk").timer().count()).isEqualTo(1);
 	}
 
 	@Test

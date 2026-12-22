@@ -108,6 +108,24 @@ class ChatApiTest {
 	}
 
 	@Test
+	void approvalRequiresOwnerAndCsrfAndRejectsStaleRevision() throws Exception {
+		String planPath = path.substring(0, path.indexOf("/chat/"));
+		Long planId = Long.valueOf(planPath.substring(planPath.lastIndexOf('/') + 1));
+		var trip = entityManager.getReference(Trip.class, planId);
+		var proposal = TripProposal.create(trip, List.of(), List.of(),
+			id -> { throw new AssertionError("No attraction expected"); });
+		entityManager.persist(proposal);
+		trip.increaseRevision();
+		entityManager.flush();
+		entityManager.clear();
+		String approvalPath = planPath + "/proposals/" + proposal.getId() + "/approval";
+
+		mvc.perform(post(approvalPath).cookie(owner)).andExpect(status().isForbidden());
+		mvc.perform(authenticatedPost(approvalPath, accessCookie(createMember()))).andExpect(status().isNotFound());
+		mvc.perform(authenticatedPost(approvalPath, owner)).andExpect(status().isConflict());
+	}
+
+	@Test
 	void rejectsAccessWithoutOwnership() throws Exception {
 		Cookie otherMember = accessCookie(createMember());
 
@@ -199,9 +217,13 @@ class ChatApiTest {
 	}
 
 	private MockHttpServletRequestBuilder authenticatedPost(Cookie accessCookie) throws Exception {
+		return authenticatedPost(path, accessCookie);
+	}
+
+	private MockHttpServletRequestBuilder authenticatedPost(String target, Cookie accessCookie) throws Exception {
 		var response = mvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
 		var csrf = json.readTree(response.getContentAsString());
-		return post(path).cookie(accessCookie, response.getCookie("XSRF-TOKEN"))
+		return post(target).cookie(accessCookie, response.getCookie("XSRF-TOKEN"))
 			.header(csrf.get("headerName").asText(), csrf.get("token").asText());
 	}
 

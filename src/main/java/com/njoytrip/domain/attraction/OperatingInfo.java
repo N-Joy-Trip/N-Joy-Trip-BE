@@ -1,13 +1,16 @@
 package com.njoytrip.domain.attraction;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
 @Embeddable
 public record OperatingInfo(
-	@Column(length = 100) String phoneNumber,
-	@Column(name = "operating_hours", length = 500) String operatingHours,
-	@Column(length = 500) String closedDays,
+	@Column(columnDefinition = "TEXT") String phoneNumber,
+	@Column(name = "operating_hours", columnDefinition = "TEXT") String operatingHours,
+	@Column(columnDefinition = "TEXT") String closedDays,
 	Boolean parkingAvailable,
 	@Column(columnDefinition = "TEXT") String operatingPeriod,
 	@Column(columnDefinition = "TEXT") String reservationGuide,
@@ -19,6 +22,10 @@ public record OperatingInfo(
 ) {
 	public OperatingInfo(String phoneNumber, String operatingHours, String closedDays, Boolean parkingAvailable) {
 		this(phoneNumber, operatingHours, closedDays, parkingAvailable, null, null, null, null, null, null, null);
+	}
+
+	public static VisitAvailability verifyVisit(OperatingInfo info, LocalDate date, LocalTime start, LocalTime end) {
+		return OperatingHours.verify(info, date, start, end);
 	}
 
 	public OperatingInfo fillMissing(OperatingInfo other) {

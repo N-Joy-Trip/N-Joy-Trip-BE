@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +44,7 @@ import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.member.MemberFixture;
 import com.njoytrip.domain.member.Nickname;
 import com.njoytrip.domain.trip.Trip;
+import com.njoytrip.domain.trip.TripProposal;
 
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
@@ -88,6 +90,39 @@ class ChatApiTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.question").value("경복궁을 알려줘"))
 			.andExpect(jsonPath("$.status").value("PENDING"));
+	}
+
+	@Test
+	void onlyOwnerCanReadSavedProposal() throws Exception {
+		String planPath = path.substring(0, path.indexOf("/chat/"));
+		Long planId = Long.valueOf(planPath.substring(planPath.lastIndexOf('/') + 1));
+		var proposal = TripProposal.create(entityManager.getReference(Trip.class, planId), List.of(), List.of(),
+			id -> { throw new AssertionError("No attraction expected"); });
+		entityManager.persist(proposal);
+		String preview = planPath + "/proposals/" + proposal.getId();
+
+		mvc.perform(get(preview).cookie(owner)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("PENDING_APPROVAL"));
+		mvc.perform(get(preview).cookie(accessCookie(createMember()))).andExpect(status().isNotFound());
+		mvc.perform(get(preview)).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void approvalRequiresOwnerAndCsrfAndRejectsStaleRevision() throws Exception {
+		String planPath = path.substring(0, path.indexOf("/chat/"));
+		Long planId = Long.valueOf(planPath.substring(planPath.lastIndexOf('/') + 1));
+		var trip = entityManager.getReference(Trip.class, planId);
+		var proposal = TripProposal.create(trip, List.of(), List.of(),
+			id -> { throw new AssertionError("No attraction expected"); });
+		entityManager.persist(proposal);
+		trip.increaseRevision();
+		entityManager.flush();
+		entityManager.clear();
+		String approvalPath = planPath + "/proposals/" + proposal.getId() + "/approval";
+
+		mvc.perform(post(approvalPath).cookie(owner)).andExpect(status().isForbidden());
+		mvc.perform(authenticatedPost(approvalPath, accessCookie(createMember()))).andExpect(status().isNotFound());
+		mvc.perform(authenticatedPost(approvalPath, owner)).andExpect(status().isConflict());
 	}
 
 	@Test
@@ -182,9 +217,13 @@ class ChatApiTest {
 	}
 
 	private MockHttpServletRequestBuilder authenticatedPost(Cookie accessCookie) throws Exception {
+		return authenticatedPost(path, accessCookie);
+	}
+
+	private MockHttpServletRequestBuilder authenticatedPost(String target, Cookie accessCookie) throws Exception {
 		var response = mvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
 		var csrf = json.readTree(response.getContentAsString());
-		return post(path).cookie(accessCookie, response.getCookie("XSRF-TOKEN"))
+		return post(target).cookie(accessCookie, response.getCookie("XSRF-TOKEN"))
 			.header(csrf.get("headerName").asText(), csrf.get("token").asText());
 	}
 

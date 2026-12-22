@@ -2,7 +2,7 @@ package com.njoytrip.application.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -31,6 +32,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.njoytrip.NJoyTripTestConfiguration;
 import com.njoytrip.adapter.integration.chat.MockTravelChatBot;
+import com.njoytrip.application.chat.provider.ChatContextFinder;
 import com.njoytrip.application.chat.required.ChatBot;
 import com.njoytrip.application.chat.required.ChatMessageRepository;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
@@ -52,6 +54,7 @@ class ChatWorkerTest {
 	private static final String QUESTION = "서울 여행지를 추천해 줘";
 
 	@Autowired ChatMessageWorkRepository work;
+	@Autowired ChatContextFinder contexts;
 	@Autowired ChatMessageRepository messages;
 	@Autowired ChatRoomRepository rooms;
 	@Autowired MemberRepository members;
@@ -76,7 +79,7 @@ class ChatWorkerTest {
 
 	@Test
 	void savesMockAnswerOnce() {
-		var worker = new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events,
+		var worker = new ChatWorker(work, contexts, new MockTravelChatBot(Duration.ZERO), events, Optional.empty(), null,
 			new SyncTaskExecutor(), dispatcher, meterRegistry, 1);
 
 		worker.processDueMessages();
@@ -94,8 +97,8 @@ class ChatWorkerTest {
 	void retriesDueMessagesAndStopsAfterThirdFailure() {
 		ChatBot bot = mock(ChatBot.class);
 		willThrow(new IllegalStateException("answer generation failed"))
-			.given(bot).streamAnswer(eq(QUESTION), eq(List.of()), any());
-		var worker = new ChatWorker(work, bot, events, new SyncTaskExecutor(), dispatcher, meterRegistry, 1);
+			.given(bot).streamAnswer(any(), any());
+		var worker = new ChatWorker(work, contexts, bot, events, Optional.empty(), null, new SyncTaskExecutor(), dispatcher, meterRegistry, 1);
 
 		var firstAttemptStartedAt = LocalDateTime.now();
 		worker.processDueMessages();
@@ -116,7 +119,9 @@ class ChatWorkerTest {
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAttemptCount()).isEqualTo(3);
-		then(bot).should(times(3)).streamAnswer(eq(QUESTION), eq(List.of()), any());
+		then(bot).should(times(3)).streamAnswer(argThat(context ->
+			context.messageId() == messageId && QUESTION.equals(context.question()) && context.history().isEmpty()
+				&& context.trip().title().equals("서울 여행")), any());
 		assertThat(meterRegistry.get("chat.worker.queue.wait").timer().count()).isEqualTo(1);
 	}
 
@@ -153,7 +158,7 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events,
+		new ChatWorker(work, contexts, new MockTravelChatBot(Duration.ZERO), events, Optional.empty(), null,
 			new SyncTaskExecutor(), dispatcher, meterRegistry, 1).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
@@ -191,7 +196,7 @@ class ChatWorkerTest {
 
 		var started = new CountDownLatch(2);
 		var finish = new CountDownLatch(1);
-		ChatBot bot = (question, history, onChunk) -> {
+		ChatBot bot = (context, onChunk) -> {
 			started.countDown();
 			try {
 				if (!finish.await(5, TimeUnit.SECONDS)) {
@@ -201,11 +206,11 @@ class ChatWorkerTest {
 				Thread.currentThread().interrupt();
 				throw new IllegalStateException(exception);
 			}
-			onChunk.accept(question);
+			onChunk.accept(context.question());
 		};
 
 		try (var executor = Executors.newFixedThreadPool(2)) {
-			var worker = new ChatWorker(work, bot, events, executor::execute, dispatcher, meterRegistry, 2);
+			var worker = new ChatWorker(work, contexts, bot, events, Optional.empty(), null, executor::execute, dispatcher, meterRegistry, 2);
 			worker.processDueMessages();
 			try {
 				assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
@@ -219,8 +224,8 @@ class ChatWorkerTest {
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 		assertThat(work.findById(otherId).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 
-		var nextWorker = new ChatWorker(work, (question, history, onChunk) -> onChunk.accept(question),
-			events, new SyncTaskExecutor(), dispatcher, meterRegistry, 1);
+		var nextWorker = new ChatWorker(work, contexts, (context, onChunk) -> onChunk.accept(context.question()),
+			events, Optional.empty(), null, new SyncTaskExecutor(), dispatcher, meterRegistry, 1);
 		nextWorker.processDueMessages();
 		assertThat(work.findById(nextInRoom).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 	}
@@ -230,8 +235,8 @@ class ChatWorkerTest {
 	void dispatchesNextMessageWhenAnswerEnds() {
 		long nextId = messages.save(ChatMessage.create(room, "다음 질문")).getId();
 		var refills = new ArrayDeque<Runnable>();
-		ChatBot bot = (question, history, onChunk) -> onChunk.accept(question);
-		var worker = new ChatWorker(work, bot, events, new SyncTaskExecutor(), refills::add, meterRegistry, 1);
+		ChatBot bot = (context, onChunk) -> onChunk.accept(context.question());
+		var worker = new ChatWorker(work, contexts, bot, events, Optional.empty(), null, new SyncTaskExecutor(), refills::add, meterRegistry, 1);
 
 		worker.processDueMessages();
 

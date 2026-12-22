@@ -30,6 +30,14 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-batch")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 
+    // Local attraction embeddings
+    implementation(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
+    implementation("org.springframework.ai:spring-ai-ollama")
+
+    // GMS chat summary
+    implementation("org.springframework.ai:spring-ai-client-chat")
+    implementation("org.springframework.ai:spring-ai-openai")
+
     // Google OAuth2 login
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation("org.springframework.boot:spring-boot-starter-session-data-redis")

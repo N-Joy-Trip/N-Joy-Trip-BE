@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Area;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Criteria;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Page;
@@ -48,6 +49,16 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 
 	ElasticsearchAttractionSearch(@Qualifier("attractionSearchClient") RestClient restClient) {
 		this.restClient = restClient;
+	}
+
+	@Override
+	public List<Long> findCandidateIds(AttractionCandidateFinder.Criteria criteria, int size) {
+		var query = Map.of("bool", Map.of("must", textQuery(criteria.query()), "filter", AttractionCandidateFilters.filter(criteria)));
+		JsonNode hits = search(Map.of("size", size, "track_total_hits", false, "_source", List.of("attractionId"),
+			"query", query, "sort", List.of(Map.of("_score", "desc"), ID_SORT)));
+		List<Long> ids = new ArrayList<>(hits.size());
+		hits.forEach(hit -> ids.add(hit.path("_source").path("attractionId").asLong()));
+		return ids;
 	}
 
 	@Override

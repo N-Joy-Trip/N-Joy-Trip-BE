@@ -1,11 +1,10 @@
 package com.njoytrip.application.chat.required;
 
-import java.util.List;
 import java.util.function.Consumer;
 
-import com.njoytrip.domain.chat.ChatMessage;
+import com.njoytrip.application.chat.ChatContext;
 
 public interface ChatBot {
 
-	void streamAnswer(String question, List<ChatMessage> history, Consumer<String> onChunk);
+	void streamAnswer(ChatContext context, Consumer<String> onChunk);
 }

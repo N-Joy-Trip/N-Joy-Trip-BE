@@ -1,0 +1,47 @@
+package com.njoytrip.adapter.integration.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.njoytrip.application.chat.ChatContext;
+import com.njoytrip.application.chat.ChatIntent;
+import com.njoytrip.application.chat.InterpretedQuestion;
+import com.njoytrip.application.chat.TripContext;
+
+import tools.jackson.databind.json.JsonMapper;
+
+class TripProposalGeneratorImplTest {
+
+	@Test
+	void sendsStrictSchemaAndParsesTimeWithoutSendingMemo() throws Exception {
+		var jsonMapper = JsonMapper.builder().build();
+		try (var server = new ChatTestServer(jsonMapper)) {
+			server.completion("""
+				{"visits":[{"sourcePlaceId":5,"attractionId":8,"visitDate":"2026-12-22",
+				  "startTime":"09:00","endTime":"10:00","visitOrder":1,"reason":"오전 방문","revisit":false}]}
+				""");
+			var date = LocalDate.of(2026, 12, 22);
+			var trip = new TripContext(2, "서울 여행", date, date,
+				List.of(new TripContext.Visit(5, 8, "박물관", date, 1, "private-memo")), 0);
+			var context = new ChatContext(1, 1, "일정을 바꿔줘", List.of(), null, trip);
+			var question = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, "박물관", null, null, null, false,
+				List.of(), List.of(), false, null);
+
+			var visits = new TripProposalGeneratorImpl(server.client("test-model"), jsonMapper)
+				.generate(context, question, List.of());
+
+			assertThat(visits.getFirst().startTime()).isEqualTo(LocalTime.of(9, 0));
+			assertThat(visits.getFirst().sourcePlaceId()).isEqualTo(5L);
+			var request = server.request();
+			var schema = request.path("response_format").path("json_schema");
+			assertThat(schema.path("strict").asBoolean()).isTrue();
+			assertThat(schema.path("schema").path("properties").path("visits").path("type").asString()).isEqualTo("array");
+			assertThat(request.path("messages").path(1).path("content").asString()).doesNotContain("private-memo");
+		}
+	}
+}

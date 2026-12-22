@@ -2,6 +2,7 @@ package com.njoytrip.application.chat;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -17,6 +18,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.njoytrip.application.chat.provider.ChatContextFinder;
 import com.njoytrip.application.chat.required.ChatBot;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.domain.chat.ChatMessage;
@@ -33,11 +35,13 @@ public class ChatWorker {
 
 	private static final int MAX_ATTEMPTS = 3;
 	private static final int LEASE_SECONDS = 120;
-	private static final int HISTORY_SIZE = 5;
 	private static final int EXPIRED_BATCH_SIZE = 100;
 
 	private final ChatMessageWorkRepository work;
+	private final ChatContextFinder contexts;
 	private final ChatBot bot;
+	private final Optional<ChatTripProposal> proposals;
+	private final ChatProposalCompletion proposalCompletion;
 	private final ApplicationEventPublisher events;
 	private final TaskExecutor answers;
 	private final TaskExecutor dispatcher;
@@ -47,11 +51,15 @@ public class ChatWorker {
 	private final Timer queueWait;
 	private final Timer firstChunk;
 
-	public ChatWorker(ChatMessageWorkRepository work, ChatBot bot, ApplicationEventPublisher events,
+	public ChatWorker(ChatMessageWorkRepository work, ChatContextFinder contexts, ChatBot bot,
+		ApplicationEventPublisher events, Optional<ChatTripProposal> proposals, ChatProposalCompletion proposalCompletion,
 		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
 		MeterRegistry meterRegistry,
 		@Value("${chat.worker-concurrency:8}") int concurrency) {
 		this.work = work;
+		this.contexts = contexts;
+		this.proposals = proposals;
+		this.proposalCompletion = proposalCompletion;
 		this.bot = bot;
 		this.events = events;
 		this.answers = answers;
@@ -151,17 +159,17 @@ public class ChatWorker {
 		long id = message.getId();
 		var answer = new StringBuilder();
 		try {
-			var history = work.findRecentCompleted(message.getRoomId(), id, PageRequest.of(0, HISTORY_SIZE));
-			bot.streamAnswer(message.getQuestion(), history.reversed(), chunk -> {
-				if (!chunk.isEmpty()) {
-					boolean first = answer.isEmpty();
-					answer.append(chunk);
-					events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
-					if (first && attempt == 1) {
-						firstChunk.record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
-					}
-				}
-			});
+			var context = contexts.findContext(id);
+			var proposal = proposals.flatMap(service -> service.propose(context)).orElse(null);
+			if (proposal != null && proposal.draft() != null) {
+				proposalCompletion.complete(context, attempt, proposal.draft()).ifPresent(events::publishEvent);
+				return;
+			}
+			if (proposal == null) {
+				streamAnswer(id, attempt, context, answer, startedNanos);
+			} else {
+				answer.append(proposal.message());
+			}
 		} catch (RuntimeException exception) {
 			ChatMessageStatus status = attempt == MAX_ATTEMPTS ? ChatMessageStatus.FAILED : ChatMessageStatus.PENDING;
 			if (work.recordFailure(id, attempt, status, attempt) > 0) {
@@ -178,5 +186,17 @@ public class ChatWorker {
 		if (work.complete(id, attempt, completedAnswer) > 0) {
 			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer));
 		}
+	}
+	private void streamAnswer(long id, int attempt, ChatContext context, StringBuilder answer, long startedNanos) {
+		bot.streamAnswer(context, chunk -> {
+			if (!chunk.isEmpty()) {
+				boolean first = answer.isEmpty();
+				answer.append(chunk);
+				events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
+				if (first && attempt == 1) {
+					firstChunk.record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
+				}
+			}
+		});
 	}
 }

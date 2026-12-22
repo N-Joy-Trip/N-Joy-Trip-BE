@@ -18,6 +18,8 @@ import jakarta.persistence.LockModeType;
 public interface AttractionRepository extends Repository<Attraction, Long> {
 	List<Attraction> findAll();
 
+	List<Attraction> findAllByIdIn(Collection<Long> ids);
+
 	Optional<Attraction> findById(Long id);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)

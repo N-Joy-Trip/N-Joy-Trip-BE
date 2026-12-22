@@ -91,6 +91,27 @@ class TripPlaceApiTest {
     }
 
     @Test
+    void listsDatedAndUndatedVisitsWithTheirPlaceIds() throws Exception {
+        TripPlace undated = places.save(TripPlace.create(trip, attraction, 1));
+        TripPlace dated = TripPlace.create(trip, attraction, 1);
+        dated.move(DAY, 1);
+        dated.createMemo("오전 방문");
+        places.save(dated);
+        em.flush();
+        em.clear();
+
+        mvc.perform(get(PLACES, trip.getId()).cookie(TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(dated.getId()))
+                .andExpect(jsonPath("$[0].visitDate").value(DAY.toString()))
+                .andExpect(jsonPath("$[0].memo").value("오전 방문"))
+                .andExpect(jsonPath("$[0].attraction.attractionId").value(attraction.getId()))
+                .andExpect(jsonPath("$[1].id").value(undated.getId()))
+                .andExpect(jsonPath("$[1].visitDate").doesNotExist());
+    }
+
+    @Test
     void deletesOnlySpecifiedVisitAndClosesGap() throws Exception {
         TripPlace first = visit(null, 1);
         TripPlace middle = visit(null, 2);
@@ -203,6 +224,7 @@ class TripPlaceApiTest {
     @Test
     void rejectsOtherMembersPlansAndMissingPlans() throws Exception {
         Trip other = trips.save(Trip.create(9L, "다른 회원", null, null));
+        mvc.perform(get(PLACES, other.getId()).cookie(TOKEN)).andExpect(status().isNotFound());
         Long id = places.save(TripPlace.create(other, attraction, 1)).getId();
         for (Long planId : new Long[]{other.getId(), Long.MAX_VALUE}) {
             add(planId, attraction.getId()).andExpect(status().isNotFound());

@@ -10,18 +10,50 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.njoytrip.application.chat.TripContext;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
+import com.njoytrip.domain.trip.TripProposal;
 
 public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long> {
 
 	Optional<ChatMessage> findById(long id);
 
 	@Query("""
+		select m from ChatMessage m join fetch m.room r join fetch r.trip t
+		where m.id = :messageId and r.memberId = t.memberId
+		""")
+	Optional<ChatMessage> findWithOwnedTrip(long messageId);
+
+	@Query("select m.room.memberId from ChatMessage m where m.id = :id and m.room.trip.id = :tripId")
+	Optional<Long> findRoomOwner(long id, long tripId);
+
+	@Query("""
+		select p.id, a.id, a.name, p.visitDate, p.visitOrder, p.memo
+		from TripPlace p join p.attraction a
+		where p.trip.id = :planId
+		order by p.visitDate asc nulls last, p.visitOrder asc
+		""")
+	List<TripContext.Visit> findVisits(long planId);
+
+	@Query("""
 		select m from ChatMessage m where m.room.id = :roomId and m.id < :before and m.status = COMPLETED
 		order by m.id desc
 		""")
 	List<ChatMessage> findRecentCompleted(@Param("roomId") long roomId, @Param("before") long before, Pageable pageable);
+
+	@Query("""
+		select m from ChatMessage m where m.room.id = :roomId and m.id > :after
+		and m.id <= :through and m.status = COMPLETED order by m.id
+		""")
+	List<ChatMessage> findCompletedAfter(long roomId, long after, long through, Pageable pageable);
+
+	@Query("""
+		select count(m) > 0 from ChatMessage m where m.room.id = :roomId and m.id <= :through
+		and m.status in (PENDING, PROCESSING)
+		""")
+	boolean existsUnfinishedBefore(long roomId, long through);
+
 
 	@Query("""
 		select m.id from ChatMessage m
@@ -64,6 +96,13 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
 		""")
 	int complete(@Param("id") long id, @Param("attempt") int attempt, @Param("answer") String answer);
+
+	@Modifying
+	@Query("""
+		update ChatMessage m set m.status = COMPLETED, m.answer = :answer, m.processingUntil = null, m.proposal = :proposal
+		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
+		""")
+	int completeWithProposal(long id, int attempt, String answer, TripProposal proposal);
 
 	@Transactional
 	@Modifying

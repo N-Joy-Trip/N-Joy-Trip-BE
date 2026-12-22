@@ -9,7 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import com.njoytrip.application.chat.required.ChatBot;
-import com.njoytrip.domain.chat.ChatMessage;
+import com.njoytrip.application.chat.ChatContext;
 
 @Component
 @ConditionalOnProperty(name = "chat.enabled", havingValue = "true")
@@ -22,7 +22,7 @@ public class MockTravelChatBot implements ChatBot {
 	}
 
 	@Override
-	public void streamAnswer(String question, List<ChatMessage> history, Consumer<String> onChunk) {
+	public void streamAnswer(ChatContext context, Consumer<String> onChunk) {
 		List<String> chunks = List.of("가까운 관광지끼리 ", "묶고, 운영시간과 ", "이동 시간을 확인해 ", "일정을 짜 보세요.");
 		for (int i = 0; i < chunks.size(); i++) {
 			Duration delay = Duration.ofMillis(200);

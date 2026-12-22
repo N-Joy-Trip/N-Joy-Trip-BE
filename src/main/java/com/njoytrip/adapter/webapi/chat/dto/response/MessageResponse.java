@@ -10,6 +10,7 @@ public record MessageResponse(
 	String question,
 	String answer,
 	ChatMessageStatus status,
-	LocalDateTime createdAt
+	LocalDateTime createdAt,
+	Long proposalId
 ) {
 }

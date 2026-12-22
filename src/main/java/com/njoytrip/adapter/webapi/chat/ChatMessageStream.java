@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -73,6 +74,7 @@ public class ChatMessageStream {
 	}
 
 	@EventListener
+	@Order(0)
 	void onFinished(ChatMessageFinished result) {
 		Set<SseEmitter> subscribers;
 		synchronized (listeners) {

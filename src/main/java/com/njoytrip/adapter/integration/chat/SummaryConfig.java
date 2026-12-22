@@ -1,0 +1,21 @@
+package com.njoytrip.adapter.integration.chat;
+
+import java.net.URI;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import com.njoytrip.application.chat.required.ChatSummarizer;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "chat.summary.enabled", havingValue = "true")
+class SummaryConfig {
+
+	@Bean
+	ChatSummarizer chatSummarizer(@Value("${chat.interpretation.url}") URI endpoint,
+		@Value("${chat.interpretation.model}") String model, @Value("${chat.interpretation.api-key}") String key) {
+		return new SsafyChatSummarizer(GmsChatClient.create(endpoint, model, key), endpoint, model);
+	}
+}

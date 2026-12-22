@@ -1,0 +1,202 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: N-Joy-Trip chat queues and access for the existing backend EC2 role
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  BackendInstanceRoleName:
+    Type: String
+    Description: Existing backend EC2 role name from the application stack.
+
+Resources:
+  ChatDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Retains chat deliveries that repeatedly fail before the worker acknowledges them.
+        must: Accept redrives only from the chat work queue.
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-chat-dlq'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      RedriveAllowPolicy:
+        redrivePermission: byQueue
+        sourceQueueArns:
+          - !Sub 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${AWS::StackName}-chat-requests'
+
+  ChatQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Delivers durable MySQL chat message IDs to the backend worker.
+        must: Keep the visibility timeout longer than the worker processing lease.
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-chat-requests'
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 20
+      VisibilityTimeout: 150
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ChatDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  ChatQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enforces encrypted transport for chat queue access.
+    Properties:
+      Queues:
+        - !Ref ChatQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 'sqs:*'
+            Resource: !GetAtt ChatQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  ChatDeadLetterQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enforces encrypted transport for the dead-letter queue.
+    Properties:
+      Queues:
+        - !Ref ChatDeadLetterQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 'sqs:*'
+            Resource: !GetAtt ChatDeadLetterQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  ChatFifoDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Retains chat deliveries that repeatedly fail before the worker acknowledges them.
+        must: Accept redrives only from the chat work queue.
+    Properties:
+      FifoQueue: true
+      QueueName: !Sub '${AWS::StackName}-chat-dlq.fifo'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      RedriveAllowPolicy:
+        redrivePermission: byQueue
+        sourceQueueArns:
+          - !Sub 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${AWS::StackName}-chat-requests.fifo'
+
+  ChatFifoQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Delivers durable MySQL chat message IDs to the backend worker.
+        must: Keep the visibility timeout longer than the worker processing lease.
+    Properties:
+      FifoQueue: true
+      QueueName: !Sub '${AWS::StackName}-chat-requests.fifo'
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 20
+      VisibilityTimeout: 150
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ChatFifoDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  ChatFifoQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enforces encrypted transport for chat queue access.
+    Properties:
+      Queues:
+        - !Ref ChatFifoQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 'sqs:*'
+            Resource: !GetAtt ChatFifoQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  ChatFifoDeadLetterQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enforces encrypted transport for the dead-letter queue.
+    Properties:
+      Queues:
+        - !Ref ChatFifoDeadLetterQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 'sqs:*'
+            Resource: !GetAtt ChatFifoDeadLetterQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  ChatQueueNameParameter:
+    Type: AWS::SSM::Parameter
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Supplies the queue name to the backend deployment environment.
+    Properties:
+      Name: /njoytrip/prod/chat-queue-name
+      Type: String
+      Value: !GetAtt ChatQueue.QueueName
+
+  ChatQueueAccess:
+    Type: AWS::IAM::Policy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Lets the existing backend instance role use the work queue.
+        must: Limit the backend to the chat work queue and preserve the running instance.
+    Properties:
+      PolicyName: NjoytripChatQueue
+      Roles:
+        - !Ref BackendInstanceRoleName
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - sqs:GetQueueUrl
+              - sqs:SendMessage
+              - sqs:ReceiveMessage
+              - sqs:DeleteMessage
+            Resource:
+              - !GetAtt ChatQueue.Arn
+              - !GetAtt ChatFifoQueue.Arn
+
+Outputs:
+  ChatQueueName:
+    Value: !GetAtt ChatQueue.QueueName
+  ChatDeadLetterQueueName:
+    Value: !GetAtt ChatDeadLetterQueue.QueueName
+  ChatFifoQueueUrl:
+    Value: !Ref ChatFifoQueue
+  ChatFifoDeadLetterQueueName:
+    Value: !GetAtt ChatFifoDeadLetterQueue.QueueName

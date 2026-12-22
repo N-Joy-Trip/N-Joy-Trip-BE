@@ -75,7 +75,7 @@ chat:
   enabled: ${CHAT_ENABLED:false}
   poll-interval: 1s
   interpretation:
-    enabled: ${CHAT_INTERPRETATION_ENABLED:false}
+    enabled: ${CHAT_INTERPRETATION_ENABLED:${CHAT_ENABLED:false}}
     url: ${SSAFY_CHAT_COMPLETIONS_URL:https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions}
     model: ${SSAFY_CHAT_MODEL:gpt-5.4-mini}
     api-key: ${GMS_KEY:}

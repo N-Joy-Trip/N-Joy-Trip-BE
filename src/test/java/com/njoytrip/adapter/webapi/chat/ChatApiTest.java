@@ -40,6 +40,8 @@ import com.njoytrip.application.chat.ChatMessageProgress;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.application.member.required.MemberRepository;
 import com.njoytrip.application.trip.required.TripRepository;
+import com.njoytrip.application.chat.required.ChatBot;
+import com.njoytrip.application.chat.required.ChatQuestionInterpreter;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.member.MemberFixture;
 import com.njoytrip.domain.member.Nickname;
@@ -54,6 +56,9 @@ import tools.jackson.databind.ObjectMapper;
 @Import(NJoyTripTestConfiguration.class)
 @Transactional
 class ChatApiTest {
+
+	@MockitoBean ChatBot bot;
+	@MockitoBean ChatQuestionInterpreter interpreter;
 
 	@Autowired WebApplicationContext context;
 	@Autowired MemberRepository members;

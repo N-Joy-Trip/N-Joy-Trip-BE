@@ -51,7 +51,11 @@ final class ChatClientFactory {
 		// Preserve the developer role used by the existing GMS request.
 		((ObjectNode)payload.path("messages").path(0)).put("role", "developer");
 		var body = RequestBody.create(jsonMapper.writeValueAsBytes(payload), requestBody.contentType());
-		try (var response = chain.proceed(request.newBuilder().url(endpoint.toString()).post(body).build())) {
+		var upstream = request.newBuilder().url(endpoint.toString()).post(body).build();
+		if (payload.path("stream").asBoolean()) {
+			return chain.proceed(upstream);
+		}
+		try (var response = chain.proceed(upstream)) {
 			var responseBody = response.body();
 			byte[] bytes = responseBody.bytes();
 			if (response.isSuccessful() && bytes.length != 0) {

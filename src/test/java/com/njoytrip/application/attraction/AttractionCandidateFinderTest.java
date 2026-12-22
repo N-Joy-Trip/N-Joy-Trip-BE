@@ -16,6 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.required.AttractionRepository;
 import com.njoytrip.application.attraction.required.AttractionSearchIndex;
 import com.njoytrip.application.attraction.required.AttractionVectorSearchIndex;
@@ -48,6 +49,29 @@ class AttractionCandidateFinderTest {
 		assertThat(candidates).containsExactly(shared, first);
 		assertThat(candidates.getFirst().getOperatingInfo().operatingHours()).isEqualTo("09:00~17:00");
 		then(repository).should().findAllByIdIn(Set.of(1L, 2L, 3L, 4L, 5L));
+	}
+
+	@Test
+	void prioritizesVectorCandidatesForSemanticRecommendations() {
+		var criteria = new Criteria("비 오는 날 아이랑", "속초", null, 2, false, Ranking.SEMANTIC);
+		var lexical = attraction(1, "속초시", AttractionType.TOURIST_SPOT);
+		var semantic = attraction(2, "속초시", AttractionType.CULTURAL_FACILITY);
+		given(keywordIndex.findCandidateIds(criteria, 20)).willReturn(List.of(1L));
+		given(vectorIndex.findCandidateIds(criteria, 20)).willReturn(List.of(2L));
+		given(repository.findAllByIdIn(anyCollection())).willReturn(List.of(lexical, semantic));
+
+		assertThat(finder.findCandidates(criteria)).containsExactly(semantic, lexical);
+	}
+
+	@Test
+	void usesKeywordIndexOnlyForNamedPlaceLookup() {
+		var criteria = new Criteria("서울숲", "서울", null, 2, false, Ranking.PLACE_NAME);
+		var exact = attraction(1, "서울 성동구", AttractionType.TOURIST_SPOT);
+		given(keywordIndex.findCandidateIds(criteria, 20)).willReturn(List.of(1L));
+		given(repository.findAllByIdIn(anyCollection())).willReturn(List.of(exact));
+
+		assertThat(finder.findCandidates(criteria)).containsExactly(exact);
+		then(vectorIndex).shouldHaveNoInteractions();
 	}
 
 	@Test

@@ -11,6 +11,7 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 
 import com.openai.errors.OpenAIServiceException;
 
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.chat.ChatContext;
 import com.njoytrip.application.chat.ChatIntent;
 import com.njoytrip.application.chat.InterpretedQuestion;
@@ -45,6 +46,8 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		답변에 필수인 정보만 맥락에서도 알 수 없을 때 needsClarification을 true로 하고
 		clarificationQuestion에 빠진 조건만 한국어로 묻는다. 그 외에는 false와 null을 쓴다.
 		확인 질문 또는 OTHER이면 searchQuery는 null이다. 그 외에는 반드시 독립적인 한국어 검색 문장을 작성한다.
+		ranking은 검색어와 함께 정한다. 고유한 장소명 자체를 찾으면 PLACE_NAME, 특징이나 분위기가 핵심이면 SEMANTIC,
+		이름과 조건이 함께 있거나 지역에서 폭넓게 후보를 찾으면 BALANCED다. 검색 없이 답하거나 확인할 때는 null이다.
 		장소 교체는 새 후보 검색이 필요하다. 기존 장소와 변경 지시를 빼고 대체 장소의 특징만 검색한다.
 		예를 들어 해변을 실내 문화시설로 바꿔 달라는 요청의 searchQuery는 "실내 문화시설"이다.
 		""";
@@ -111,13 +114,15 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		var text = Map.of("type", List.of("string", "null"));
 		var strings = Map.of("type", "array", "items", Map.of("type", "string"));
 		var types = Arrays.stream(AttractionType.values()).filter(AttractionType::isSupported).map(Enum::name).toList();
-		var properties = Map.of(
-			"intent", Map.of("type", "string", "enum", ChatIntent.values()),
-			"searchQuery", text, "region", text,
-			"type", Map.of("anyOf", List.of(Map.of("type", "string", "enum", types), Map.of("type", "null"))),
-			"targetDay", Map.of("type", List.of("integer", "null")),
-			"parkingRequired", Map.of("type", "boolean"), "constraints", strings, "preferences", strings,
-			"needsClarification", Map.of("type", "boolean"), "clarificationQuestion", text);
+		var properties = Map.ofEntries(
+			Map.entry("intent", Map.of("type", "string", "enum", ChatIntent.values())),
+			Map.entry("searchQuery", text), Map.entry("region", text),
+			Map.entry("type", Map.of("anyOf", List.of(Map.of("type", "string", "enum", types), Map.of("type", "null")))),
+			Map.entry("targetDay", Map.of("type", List.of("integer", "null"))),
+			Map.entry("parkingRequired", Map.of("type", "boolean")),
+			Map.entry("constraints", strings), Map.entry("preferences", strings),
+			Map.entry("needsClarification", Map.of("type", "boolean")), Map.entry("clarificationQuestion", text),
+			Map.entry("ranking", Map.of("anyOf", List.of(Map.of("type", "string", "enum", Ranking.values()), Map.of("type", "null")))));
 		var schema = Map.of("type", "object", "properties", properties,
 			"required", properties.keySet(), "additionalProperties", false);
 		return Map.of("type", "json_schema", "json_schema",

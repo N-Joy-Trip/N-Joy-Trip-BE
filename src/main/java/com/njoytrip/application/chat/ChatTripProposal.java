@@ -3,13 +3,16 @@ package com.njoytrip.application.chat;
 import static com.njoytrip.application.chat.ChatIntent.CREATE_ITINERARY;
 import static com.njoytrip.application.chat.ChatIntent.MODIFY_ITINERARY;
 
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,6 +23,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.provider.AttractionVisitValidator;
 import com.njoytrip.application.chat.required.TripProposalGenerator;
 import com.njoytrip.application.chat.required.TripProposalGenerator.SuggestedVisit;
@@ -57,17 +62,43 @@ class ChatTripProposal {
 		if (trip.startDate() == null || trip.endDate() == null) {
 			return Optional.of(new Result("여행 시작일과 종료일을 먼저 정해 주세요.", null));
 		}
-		var candidates = attractions.findCandidates(question.toCriteria(CANDIDATE_LIMIT).orElseThrow());
-		if (candidates.isEmpty() && trip.visits().isEmpty()) {
-			return Optional.of(new Result("조건에 맞는 관광지를 찾지 못했어요. 지역이나 유형을 바꿔 주세요.", null));
-		}
-
-		var suggestions = generator.generate(context, question, candidates);
 		try {
-			return Optional.of(new Result(null, validate(trip, candidates, suggestions)));
+			var candidates = candidates(question);
+			if (candidates.isEmpty() && trip.visits().isEmpty()) {
+				return Optional.of(new Result("조건에 맞는 관광지를 찾지 못했어요. 지역이나 유형을 바꿔 주세요.", null));
+			}
+			var draft = validate(trip, candidates, generator.generate(context, question, candidates));
+			var included = draft.after().stream().map(Visit::name).map(ChatTripProposal::normalizedName)
+				.collect(Collectors.toSet());
+			if (!question.placeNames().stream().map(ChatTripProposal::normalizedName).allMatch(included::contains)) {
+				throw new InvalidProposal("요청한 장소를 모두 넣을 수 있는 일정을 확인하지 못했어요. 방문 날짜나 시간대를 바꿔 주세요.");
+			}
+			return Optional.of(new Result(null, draft));
 		} catch (InvalidProposal exception) {
 			return Optional.of(new Result(exception.getMessage(), null));
 		}
+	}
+
+	private List<Attraction> candidates(InterpretedQuestion question) {
+		var candidates = new LinkedHashMap<Long, Attraction>();
+		for (String name : question.placeNames()) {
+			var criteria = new Criteria(name, question.region(), null, 6, question.parkingRequired(), Ranking.PLACE_NAME);
+			var matches = attractions.findCandidates(criteria).stream()
+				.filter(attraction -> normalizedName(attraction.getName()).equals(normalizedName(name)))
+				.toList();
+			if (matches.size() != 1) {
+				throw new InvalidProposal("‘" + name + "’의 위치를 특정하지 못했어요. 지역이나 정식 장소명을 알려 주세요.");
+			}
+			var match = matches.getFirst();
+			candidates.putIfAbsent(match.getId(), match);
+		}
+		question.toCriteria(CANDIDATE_LIMIT).ifPresent(criteria -> attractions.findCandidates(criteria)
+			.forEach(place -> candidates.putIfAbsent(place.getId(), place)));
+		return candidates.values().stream().limit(CANDIDATE_LIMIT).toList();
+	}
+
+	private static String normalizedName(String name) {
+		return Normalizer.normalize(name, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
 	}
 
 	private Draft validate(TripContext trip, List<Attraction> candidates, List<SuggestedVisit> suggestions) {

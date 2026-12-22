@@ -35,7 +35,7 @@ class ChatQuestionInterpreterImplTest {
 	private static final String RESULT = """
 		{"intent":"RECOMMENDATION","searchQuery":"실내 전시","region":"속초","type":"CULTURAL_FACILITY",
 		 "targetDay":2,"parkingRequired":false,"constraints":["장거리 도보 제외"],"preferences":["실내"],
-		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC"}
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[]}
 		""";
 
 
@@ -126,12 +126,26 @@ class ChatQuestionInterpreterImplTest {
 	}
 
 	@Test
-	void usesOriginalRequestWhenModificationQueryIsNull() {
+	void asksForThePlaceInsteadOfSearchingTheUnresolvedInstruction() {
 		var content = RESULT.replace("RECOMMENDATION", "MODIFY_ITINERARY").replace("\"실내 전시\"", "null");
 		server.completion(content);
-		var context = new ChatContext(1, 2, "둘째 날 해변을 실내 문화시설로 바꿔줘", List.of(), null, CONTEXT.trip());
-		var criteria = interpreter.interpret(context).toCriteria(5).orElseThrow();
-		assertThat(criteria).isEqualTo(new Criteria(context.question(), "속초", AttractionType.CULTURAL_FACILITY, 5, false, Ranking.SEMANTIC));
+
+		var result = interpreter.interpret(CONTEXT);
+
+		assertThat(result.needsClarification()).isTrue();
+		assertThat(result.toCriteria(5)).isEmpty();
+	}
+
+	@Test
+	void keepsMultipleNamedRecommendationsWithoutAGenericSearch() {
+		var result = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, "경주", null, null, false,
+			List.of(), List.of(), false, null, Ranking.PLACE_NAME, List.of("동방역", "물너울공원"));
+		server.completion(JSON.writeValueAsString(result));
+
+		var interpreted = interpreter.interpret(CONTEXT);
+
+		assertThat(interpreted.placeNames()).containsExactly("동방역", "물너울공원");
+		assertThat(interpreted.toCriteria(5)).isEmpty();
 	}
 
 	@Test

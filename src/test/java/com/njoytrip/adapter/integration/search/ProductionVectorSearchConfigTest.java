@@ -1,6 +1,7 @@
 package com.njoytrip.adapter.integration.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -18,6 +19,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 class ProductionVectorSearchConfigTest {
+
+	@Test
+	void requiresAnHttpsEndpointAndApiKey() {
+		var config = new ProductionVectorSearchConfig();
+		var endpoint = URI.create("https://gms.example/v1");
+		assertThat(config.attractionEmbeddingModel(endpoint, "test")).isNotNull();
+		assertThatThrownBy(() -> config.attractionEmbeddingModel(endpoint, " "))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> config.attractionEmbeddingModel(URI.create("http://gms.example/v1"), "test"))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> config.attractionEmbeddingModel(URI.create("https:/v1"), "test"))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
 
 	@Test
 	void requestsGmsModelWithTheIndexDimension() throws Exception {

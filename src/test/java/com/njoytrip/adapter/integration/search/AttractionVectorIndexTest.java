@@ -1,6 +1,7 @@
 package com.njoytrip.adapter.integration.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -19,6 +20,7 @@ import org.springframework.web.client.RestClient;
 
 import com.njoytrip.adapter.integration.search.AttractionVectorIndex.Engine;
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.required.AttractionVectorSearchIndex.Unavailable;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -51,6 +53,16 @@ class AttractionVectorIndexTest {
 
 		assertThat(index.findCandidateIds(criteria, 20)).containsExactly(42L);
 		server.verify();
+	}
+
+	@Test
+	void rejectsAnEmbeddingFromAnIncompatibleModelBeforeSearch() {
+		var embedding = mock(EmbeddingModel.class);
+		given(embedding.embed("실내 전시")).willReturn(new float[768]);
+		var index = new AttractionVectorIndex(Engine.OPENSEARCH, embedding, null, null, JsonMapper.builder().build());
+		var criteria = new Criteria("실내 전시", null, null, 5);
+
+		assertThatThrownBy(() -> index.findCandidateIds(criteria, 20)).isInstanceOf(Unavailable.class);
 	}
 
 	@Test

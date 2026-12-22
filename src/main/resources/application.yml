@@ -81,6 +81,9 @@ chat:
     api-key: ${GMS_KEY:}
   summary:
     enabled: ${CHAT_SUMMARY_ENABLED:false}
+    url: ${CHAT_SUMMARY_URL:https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com}
+    model: ${CHAT_SUMMARY_MODEL:gemini-3.1-flash-lite}
+    api-key: ${GMS_KEY:}
   proposal:
     enabled: ${CHAT_PROPOSAL_ENABLED:false}
   worker-concurrency: ${CHAT_WORKER_CONCURRENCY:8}

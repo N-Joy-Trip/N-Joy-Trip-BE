@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.chat.ChatContext;
 import com.njoytrip.application.chat.ChatIntent;
 import com.njoytrip.application.chat.InterpretedQuestion;
@@ -34,7 +35,7 @@ class ChatQuestionInterpreterImplTest {
 	private static final String RESULT = """
 		{"intent":"RECOMMENDATION","searchQuery":"실내 전시","region":"속초","type":"CULTURAL_FACILITY",
 		 "targetDay":2,"parkingRequired":false,"constraints":["장거리 도보 제외"],"preferences":["실내"],
-		 "needsClarification":false,"clarificationQuestion":null}
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC"}
 		""";
 
 
@@ -60,7 +61,7 @@ class ChatQuestionInterpreterImplTest {
 		assertThat(result.targetDay()).isEqualTo(2);
 		assertThat(result.constraints()).containsExactly("장거리 도보 제외");
 		assertThat(result.preferences()).containsExactly("실내");
-		assertThat(result.toCriteria(10)).contains(new Criteria("실내 전시", "속초", AttractionType.CULTURAL_FACILITY, 10));
+		assertThat(result.toCriteria(10)).contains(new Criteria("실내 전시", "속초", AttractionType.CULTURAL_FACILITY, 10, false, Ranking.SEMANTIC));
 		var payload = server.request();
 		assertThat(server.authorization()).isEqualTo("Bearer test");
 		assertThat(payload.path("model").asString()).isEqualTo("gpt-5.4-mini");
@@ -101,7 +102,7 @@ class ChatQuestionInterpreterImplTest {
 	void removesInferredTypeForNamedPlace() {
 		var content = RESULT.replace("RECOMMENDATION", "PLACE_INFO").replace("실내 전시", "경복궁").replace("속초", "서울");
 		server.completion(content);
-		assertThat(interpreter.interpret(CONTEXT).toCriteria(5)).contains(new Criteria("경복궁", "서울", null, 5));
+		assertThat(interpreter.interpret(CONTEXT).toCriteria(5)).contains(new Criteria("경복궁", "서울", null, 5, false, Ranking.PLACE_NAME));
 	}
 
 	@Test
@@ -128,7 +129,7 @@ class ChatQuestionInterpreterImplTest {
 		server.completion(content);
 		var context = new ChatContext(1, 2, "둘째 날 해변을 실내 문화시설로 바꿔줘", List.of(), null, CONTEXT.trip());
 		var criteria = interpreter.interpret(context).toCriteria(5).orElseThrow();
-		assertThat(criteria).isEqualTo(new Criteria(context.question(), "속초", AttractionType.CULTURAL_FACILITY, 5));
+		assertThat(criteria).isEqualTo(new Criteria(context.question(), "속초", AttractionType.CULTURAL_FACILITY, 5, false, Ranking.SEMANTIC));
 	}
 
 	@Test

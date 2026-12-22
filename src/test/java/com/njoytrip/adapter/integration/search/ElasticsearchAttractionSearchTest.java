@@ -15,6 +15,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Area;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Criteria;
 import com.njoytrip.application.common.BusinessException;
@@ -30,6 +32,31 @@ class ElasticsearchAttractionSearchTest {
 	private final RestClient.Builder builder = RestClient.builder().baseUrl("http://localhost:9200");
 	private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 	private final ElasticsearchAttractionSearch search = new ElasticsearchAttractionSearch(builder.build());
+
+	@Test
+	void boostsExactNamesInPlaceInfoSearches() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.must.bool.should.constant_score.boost").value(80))
+			.andExpect(jsonPath("$.query.bool.must.bool.should.constant_score.filter.match['name.compact'].query").value("서울숲"))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		var criteria = new AttractionCandidateFinder.Criteria("서울숲", "서울", null, 6, false, Ranking.PLACE_NAME);
+		assertThat(search.findCandidateIds(criteria, 20)).containsExactly(41L);
+		server.verify();
+	}
+
+	@Test
+	void boostsDescriptionsAndKeepsTheTypeFilterForSemanticSearches() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.must.bool.should[1].match.description.boost").value(3))
+			.andExpect(jsonPath("$.query.bool.filter.bool.filter[0].term.type").value("CULTURAL_FACILITY"))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		var criteria = new AttractionCandidateFinder.Criteria("비 오는 날 가족 전시", "서울",
+			AttractionType.CULTURAL_FACILITY, 6, false, Ranking.SEMANTIC);
+		assertThat(search.findCandidateIds(criteria, 20)).containsExactly(41L);
+		server.verify();
+	}
 
 	@Test
 	void suggestsPlaceNamesAndAddresses() {

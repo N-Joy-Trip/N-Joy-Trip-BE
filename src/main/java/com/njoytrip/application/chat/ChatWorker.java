@@ -2,6 +2,7 @@ package com.njoytrip.application.chat;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,6 +23,7 @@ import com.njoytrip.application.chat.provider.ChatContextFinder;
 import com.njoytrip.application.chat.required.ChatQuestionInterpreter;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.domain.chat.ChatMessage;
+import com.njoytrip.domain.chat.ChatRecommendation;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -161,6 +163,7 @@ public class ChatWorker {
 	private void process(ChatMessage message, int attempt, long startedNanos) {
 		long id = message.getId();
 		var answer = new StringBuilder();
+		List<ChatRecommendation> recommendations = List.of();
 		try {
 			var context = contexts.findContext(id);
 			var question = interpreter.interpret(context);
@@ -170,7 +173,7 @@ public class ChatWorker {
 				return;
 			}
 			if (proposal == null) {
-				streamAnswer(id, attempt, context, question, answer, startedNanos);
+				recommendations = streamAnswer(id, attempt, context, question, answer, startedNanos);
 			} else {
 				answer.append(proposal.message());
 			}
@@ -190,13 +193,16 @@ public class ChatWorker {
 			return;
 		}
 		String completedAnswer = answer.toString();
-		if (work.complete(id, attempt, completedAnswer) > 0) {
-			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer));
+		int updated = recommendations.isEmpty() ? work.complete(id, attempt, completedAnswer)
+			: work.completeWithRecommendations(id, attempt, completedAnswer, recommendations);
+		if (updated > 0) {
+			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer, null, recommendations));
 		}
 	}
-	private void streamAnswer(long id, int attempt, ChatContext context, InterpretedQuestion question,
+
+	private List<ChatRecommendation> streamAnswer(long id, int attempt, ChatContext context, InterpretedQuestion question,
 		StringBuilder answer, long startedNanos) {
-		answerService.stream(context, question, chunk -> {
+		return answerService.stream(context, question, chunk -> {
 			if (!chunk.isEmpty()) {
 				boolean first = answer.isEmpty();
 				answer.append(chunk);

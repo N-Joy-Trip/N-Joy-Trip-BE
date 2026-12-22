@@ -114,7 +114,7 @@ final class TripProposalGeneratorImpl implements TripProposalGenerator {
 			var places = candidates.stream()
 				.map(a -> new Candidate(a.getId(), a.getName(), a.getAddress(), a.getOperatingInfo()))
 				.toList();
-			var input = jsonMapper.writeValueAsString(new Input(context, question, places));
+			var input = jsonMapper.writeValueAsString(new Input(ChatPromptPrivacy.context(context), question, places));
 			var response = chatClient.prompt().system(INSTRUCTIONS + "\n" + EXAMPLES).user(input)
 				.options(OpenAiChatOptions.builder().extraBody(schemaOptions)).call().chatResponse();
 			var output = responseMapper.readValue(response.getResult().getOutput().getText(), Output.class);

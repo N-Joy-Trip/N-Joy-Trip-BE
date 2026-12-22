@@ -3,6 +3,7 @@ package com.njoytrip.domain.chat;
 import static java.util.Objects.requireNonNull;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.hibernate.annotations.CurrentTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -49,6 +50,9 @@ public class ChatMessage extends AbstractEntity {
 	@Column(columnDefinition = "TEXT")
 	private String answer;
 
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<ChatRecommendation> recommendations;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 20)
@@ -73,6 +77,10 @@ public class ChatMessage extends AbstractEntity {
 		message.status = ChatMessageStatus.PENDING;
 		message.createdAt = LocalDateTime.now();
 		return message;
+	}
+
+	public List<ChatRecommendation> getRecommendations() {
+		return recommendations == null ? List.of() : List.copyOf(recommendations);
 	}
 
 	public Long getProposalId() {

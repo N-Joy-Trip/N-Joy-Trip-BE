@@ -73,6 +73,21 @@ class AttractionCandidateFinderTest {
 	}
 
 	@Test
+	void checksParkingFromCurrentDetailsBeforeLimitingResults() {
+		var criteria = new Criteria("한식", "속초", AttractionType.RESTAURANT, 1, true);
+		var no = attraction(1, "속초시", AttractionType.RESTAURANT);
+		var unknown = attraction(2, "속초시", AttractionType.RESTAURANT);
+		var yes = attraction(3, "속초시", AttractionType.RESTAURANT);
+		ReflectionTestUtils.setField(unknown, "operatingInfo", new OperatingInfo(null, null, null, null));
+		ReflectionTestUtils.setField(yes, "operatingInfo", new OperatingInfo(null, null, null, true));
+		given(keywordIndex.findCandidateIds(criteria, 20)).willReturn(List.of(1L, 2L, 3L));
+		given(repository.findAllByIdIn(anyCollection())).willReturn(List.of(no, unknown, yes));
+
+		assertThat(finder.findCandidates(criteria)).containsExactly(yes);
+		then(repository).should().findAllByIdIn(Set.of(1L, 2L, 3L));
+	}
+
+	@Test
 	void skipsDatabaseWhenThereAreNoCandidates() {
 		var criteria = new Criteria("공능", null, null, 5);
 		given(keywordIndex.findCandidateIds(criteria, 20)).willReturn(List.of());

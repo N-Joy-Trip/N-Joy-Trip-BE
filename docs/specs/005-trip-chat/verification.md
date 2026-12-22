@@ -7,6 +7,7 @@
 | CHAT-03 | [ChatApiTest](../../../src/test/java/com/njoytrip/adapter/webapi/chat/ChatApiTest.java)에서 중간 응답과 완료 이벤트 순서, 완료 후 재접속, 최종 실패, 다른 회원의 접근 차단을 확인한다. |
 | CHAT-04 | [ChatWorkerTest](../../../src/test/java/com/njoytrip/application/chat/ChatWorkerTest.java)에서 3회 실패 종료, 재시도 예약, 동시 작업 확보와 만료된 이전 시도의 갱신 거부를 확인한다. |
 | CHAT-05·06 맥락 구성 | [ChatContextServiceTest](../../../src/test/java/com/njoytrip/application/chat/ChatContextServiceTest.java)에서 빈 여행, 최근 5쌍의 순서, 다른 여행 격리, 소유자 불일치, 최신 여행 정보, 재방문과 미지정 방문 정렬을 검증한다. ChatWorkerTest에서 재시도 시에도 맥락 전달을 확인한다. |
+| CHAT-06 질문 해석 | [SsafyQuestionInterpreterTest](../../../src/test/java/com/njoytrip/adapter/integration/chat/SsafyQuestionInterpreterTest.java)에서 모의 HTTP 서버로 요청 횟수, Context 전달, 검색 조건 변환, 확인 질문, 잘못된 응답 및 외부 오류를 검증한다. AttractionCandidateFinderTest에서 주차 불가·미확인 후보를 반환 개수 제한 전에 제외하고 DB를 한 번만 조회하는지 검증한다. 실제 모델의 맥락 해석 품질은 아래 시나리오로 별도 확인한다. |
 
 자동화 테스트는 HTTP/SSE 계약과 DB 상태를 검증한다. 브라우저에서는 프론트에서 여행을 선택해 질문을 제출하고, 말풍선에 중간 응답이 나타난 뒤 새로고침해 최종 답변이 유지되는지 확인한다.
 

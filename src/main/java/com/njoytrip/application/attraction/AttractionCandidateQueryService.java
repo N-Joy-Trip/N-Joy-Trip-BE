@@ -54,8 +54,14 @@ class AttractionCandidateQueryService implements AttractionCandidateFinder {
 			.filter(attraction -> attraction.getType() != AttractionType.FESTIVAL)
 			.filter(attraction -> criteria.type() == null || attraction.getType() == criteria.type())
 			.filter(attraction -> AttractionRegion.matches(attraction.getAddress(), regionTerms))
+			.filter(attraction -> !criteria.parkingRequired() || hasParking(attraction))
 			.limit(criteria.limit())
 			.toList();
+	}
+
+	private boolean hasParking(Attraction attraction) {
+		var info = attraction.getOperatingInfo();
+		return info != null && Boolean.TRUE.equals(info.parkingAvailable());
 	}
 
 	private List<Long> vectorIds(Criteria criteria, int size) {

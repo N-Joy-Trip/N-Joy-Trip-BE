@@ -9,7 +9,11 @@ public interface AttractionCandidateFinder {
 
 	List<Attraction> findCandidates(Criteria criteria);
 
-	record Criteria(String query, String region, AttractionType type, int limit) {
+	record Criteria(String query, String region, AttractionType type, int limit, boolean parkingRequired) {
+
+		public Criteria(String query, String region, AttractionType type, int limit) {
+			this(query, region, type, limit, false);
+		}
 
 		public Criteria {
 			if (query == null || query.isBlank() || limit < 1 || limit > 20) {

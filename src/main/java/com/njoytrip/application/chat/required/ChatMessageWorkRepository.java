@@ -26,6 +26,7 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 	@Query("""
 		select m.id from ChatMessage m
 		where m.status in (PENDING, PROCESSING) and m.nextDispatchAt <= local datetime
+		  and (m.attemptCount > 0 or m.createdAt <= timestampadd(second, :ageOffset, local datetime))
 		  and (m.processingUntil is null or m.processingUntil <= local datetime) and m.attemptCount < :maxAttempts
 		  and not exists (
 		    select previous.id from ChatMessage previous
@@ -34,7 +35,11 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		  )
 		order by m.nextDispatchAt, m.id
 		""")
-	List<Long> findDue(@Param("maxAttempts") int maxAttempts, Pageable pageable);
+	List<Long> findDue(@Param("maxAttempts") int maxAttempts, @Param("ageOffset") int ageOffset, Pageable pageable);
+
+	default List<Long> findDue(int maxAttempts, Pageable pageable) {
+		return findDue(maxAttempts, 0, pageable);
+	}
 
 	@Transactional
 	default int claim(long id, int leaseSeconds, int maxAttempts) {

@@ -37,6 +37,7 @@ public class ChatWorker {
 	private static final int LEASE_SECONDS = 120;
 	private static final int HISTORY_SIZE = 5;
 	private static final int EXPIRED_BATCH_SIZE = 100;
+	private static final int SQS_RECOVERY_GRACE_SECONDS = 30;
 
 	private final ChatMessageWorkRepository work;
 	private final ChatBot bot;
@@ -50,6 +51,9 @@ public class ChatWorker {
 	private final Timer firstChunk;
 	private final Counter sqsStarts;
 	private final Counter databaseStarts;
+
+	@Value("${chat.sqs.enabled:false}")
+	private boolean sqsEnabled;
 
 	public ChatWorker(ChatMessageWorkRepository work, ChatBot bot, ApplicationEventPublisher events,
 		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
@@ -91,7 +95,8 @@ public class ChatWorker {
 		if (available == 0) {
 			return;
 		}
-		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, concurrency))) {
+		int recoveryGrace = sqsEnabled ? SQS_RECOVERY_GRACE_SECONDS : 0;
+		for (long id : work.findDue(MAX_ATTEMPTS, -recoveryGrace, PageRequest.of(0, concurrency))) {
 			if (submit(id, null) && --available == 0) {
 				return;
 			}
@@ -133,7 +138,7 @@ public class ChatWorker {
 			}
 		} finally {
 			inFlight.remove(id);
-			if (processed && acknowledge == null) {
+			if (processed && !sqsEnabled) {
 				requestRefill();
 			}
 		}

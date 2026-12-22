@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClientException;
 import com.njoytrip.application.attraction.AttractionRegion;
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
 import com.njoytrip.application.attraction.required.AttractionVectorSearchIndex;
+import com.openai.errors.OpenAIException;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
@@ -35,13 +36,23 @@ public class AttractionVectorIndex implements AttractionVectorSearchIndex {
 	private final RestClient searchClient;
 	private final RestClient indexClient;
 	private final JsonMapper jsonMapper;
+	private final String index;
+	private final String model;
+
+	public AttractionVectorIndex(Engine engine, EmbeddingModel embeddingModel, RestClient searchClient,
+		RestClient indexClient, JsonMapper jsonMapper) {
+		this(engine, embeddingModel, searchClient, indexClient, jsonMapper, INDEX, MODEL);
+	}
 
 	@Override
 	public List<Long> findCandidateIds(Criteria criteria, int size) {
 		try {
 			float[] vector = embeddingModel.embed(AttractionRegion.semanticQuery(criteria.query(), criteria.region()));
+			if (vector.length != DIMENSIONS) {
+				throw new Unavailable(new IllegalStateException("관광지 검색용 벡터의 차원이 올바르지 않습니다."));
+			}
 			var filter = AttractionCandidateFilters.filter(criteria);
-			JsonNode result = searchClient.post().uri("/{index}/_search", INDEX).contentType(MediaType.APPLICATION_JSON)
+			JsonNode result = searchClient.post().uri("/{index}/_search", index).contentType(MediaType.APPLICATION_JSON)
 				.body(searchBody(vector, filter, size)).retrieve().body(JsonNode.class);
 			if (result == null || !result.path("hits").path("hits").isArray()) {
 				throw new Unavailable(new IllegalStateException("관광지 벡터 검색 응답 형식이 올바르지 않습니다."));
@@ -49,14 +60,14 @@ public class AttractionVectorIndex implements AttractionVectorSearchIndex {
 			List<Long> ids = new ArrayList<>();
 			result.path("hits").path("hits").forEach(hit -> ids.add(hit.path("_source").path("attractionId").asLong()));
 			return ids;
-		} catch (RestClientException | NonTransientAiException | TransientAiException exception) {
+		} catch (RestClientException | NonTransientAiException | TransientAiException | OpenAIException exception) {
 			throw new Unavailable(exception);
 		}
 	}
 
 	public void ensureExists() {
 		try {
-			indexClient.head().uri("/{index}", INDEX).retrieve().toBodilessEntity();
+			indexClient.head().uri("/{index}", index).retrieve().toBodilessEntity();
 		} catch (HttpClientErrorException.NotFound exception) {
 			createIndex();
 		}
@@ -70,7 +81,7 @@ public class AttractionVectorIndex implements AttractionVectorSearchIndex {
 				"address", document.address(), "addressJamo", ElasticsearchAttractionSearch.addressJamo(document.address()),
 				"embedding", document.embedding()))).append('\n');
 		}
-		JsonNode result = indexClient.post().uri("/{index}/_bulk", INDEX)
+		JsonNode result = indexClient.post().uri("/{index}/_bulk", index)
 			.contentType(NDJSON).body(body.toString().getBytes(StandardCharsets.UTF_8)).retrieve().body(JsonNode.class);
 		if (result == null || !result.path("errors").isBoolean() || result.path("errors").asBoolean()
 			|| result.path("items").size() != documents.size()) {
@@ -98,9 +109,9 @@ public class AttractionVectorIndex implements AttractionVectorSearchIndex {
 		var settings = engine == Engine.OPENSEARCH
 			? Map.of("number_of_replicas", 0, "index.knn", true)
 			: Map.of("number_of_replicas", 0);
-		indexClient.put().uri("/{index}", INDEX).contentType(MediaType.APPLICATION_JSON)
+		indexClient.put().uri("/{index}", index).contentType(MediaType.APPLICATION_JSON)
 			.body(Map.of("settings", settings,
-				"mappings", Map.of("_meta", Map.of("embeddingModel", MODEL), "properties", fields)))
+				"mappings", Map.of("_meta", Map.of("embeddingModel", model), "properties", fields)))
 			.retrieve().toBodilessEntity();
 	}
 

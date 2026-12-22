@@ -1,6 +1,7 @@
 package com.njoytrip.adapter.integration.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -18,6 +20,7 @@ import org.springframework.web.client.RestClient;
 
 import com.njoytrip.adapter.integration.search.AttractionVectorIndex.Engine;
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.required.AttractionVectorSearchIndex.Unavailable;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -49,6 +52,34 @@ class AttractionVectorIndexTest {
 				""", MediaType.APPLICATION_JSON));
 
 		assertThat(index.findCandidateIds(criteria, 20)).containsExactly(42L);
+		server.verify();
+	}
+
+	@Test
+	void rejectsAnEmbeddingFromAnIncompatibleModelBeforeSearch() {
+		var embedding = mock(EmbeddingModel.class);
+		given(embedding.embed("실내 전시")).willReturn(new float[768]);
+		var index = new AttractionVectorIndex(Engine.OPENSEARCH, embedding, null, null, JsonMapper.builder().build());
+		var criteria = new Criteria("실내 전시", null, null, 5);
+
+		assertThatThrownBy(() -> index.findCandidateIds(criteria, 20)).isInstanceOf(Unavailable.class);
+	}
+
+	@Test
+	void recordsTheModelInItsOwnVectorIndex() {
+		var builder = RestClient.builder().baseUrl("http://localhost:9200");
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var client = builder.build();
+		var index = new AttractionVectorIndex(Engine.OPENSEARCH, mock(EmbeddingModel.class), client, client,
+			JsonMapper.builder().build(), ProductionVectorSearchConfig.INDEX, ProductionVectorSearchConfig.MODEL);
+		String url = "http://localhost:9200/" + ProductionVectorSearchConfig.INDEX;
+		server.expect(requestTo(url)).andRespond(withResourceNotFound());
+		server.expect(requestTo(url))
+			.andExpect(jsonPath("$.mappings._meta.embeddingModel").value(ProductionVectorSearchConfig.MODEL))
+			.andRespond(withSuccess("{\"acknowledged\":true}", MediaType.APPLICATION_JSON));
+
+		index.ensureExists();
+
 		server.verify();
 	}
 

@@ -35,7 +35,7 @@ import com.njoytrip.adapter.integration.search.AttractionVectorIndex.Engine;
 import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
-@Profile("local")
+@Profile({"local", "prod"})
 @ConditionalOnProperty(name = {"attraction.embedding.enabled", "attraction.search.enabled"}, havingValue = "true")
 class AttractionEmbeddingJobConfig {
 
@@ -63,7 +63,7 @@ class AttractionEmbeddingJobConfig {
 	@Bean
 	@StepScope
 	JdbcPagingItemReader<AttractionEmbeddingSource> attractionEmbeddingReader(DataSource dataSource,
-		@Value("${attraction.embedding.max-items}") int maxItems) throws Exception {
+		@Value("${attraction.embedding.max-items:2147483647}") int maxItems) throws Exception {
 		return new JdbcPagingItemReaderBuilder<AttractionEmbeddingSource>()
 			.name("attractionEmbeddingReader")
 			.dataSource(dataSource)
@@ -79,6 +79,7 @@ class AttractionEmbeddingJobConfig {
 	}
 
 	@Bean
+	@Profile("local")
 	EmbeddingModel attractionEmbeddingModel(@Value("${attraction.embedding.ollama-url}") String url) {
 		var requestFactory = new SimpleClientHttpRequestFactory();
 		requestFactory.setConnectTimeout(Duration.ofSeconds(3));
@@ -91,6 +92,7 @@ class AttractionEmbeddingJobConfig {
 	}
 
 	@Bean
+	@Profile("local")
 	AttractionVectorIndex attractionVectorIndex(@Value("${attraction.embedding.engine:ELASTICSEARCH}") Engine engine,
 		@Qualifier("attractionEmbeddingModel") EmbeddingModel embeddingModel,
 		@Qualifier("attractionSearchClient") RestClient searchClient,

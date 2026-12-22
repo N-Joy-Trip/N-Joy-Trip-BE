@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -49,6 +50,24 @@ class AttractionVectorIndexTest {
 				""", MediaType.APPLICATION_JSON));
 
 		assertThat(index.findCandidateIds(criteria, 20)).containsExactly(42L);
+		server.verify();
+	}
+
+	@Test
+	void recordsTheModelInItsOwnVectorIndex() {
+		var builder = RestClient.builder().baseUrl("http://localhost:9200");
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var client = builder.build();
+		var index = new AttractionVectorIndex(Engine.OPENSEARCH, mock(EmbeddingModel.class), client, client,
+			JsonMapper.builder().build(), ProductionVectorSearchConfig.INDEX, ProductionVectorSearchConfig.MODEL);
+		String url = "http://localhost:9200/" + ProductionVectorSearchConfig.INDEX;
+		server.expect(requestTo(url)).andRespond(withResourceNotFound());
+		server.expect(requestTo(url))
+			.andExpect(jsonPath("$.mappings._meta.embeddingModel").value(ProductionVectorSearchConfig.MODEL))
+			.andRespond(withSuccess("{\"acknowledged\":true}", MediaType.APPLICATION_JSON));
+
+		index.ensureExists();
+
 		server.verify();
 	}
 

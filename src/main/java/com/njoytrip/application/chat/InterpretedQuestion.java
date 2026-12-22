@@ -10,19 +10,27 @@ import com.njoytrip.domain.attraction.enums.AttractionType;
 
 public record InterpretedQuestion(ChatIntent intent, String searchQuery, String region, AttractionType type,
 	Integer targetDay, boolean parkingRequired, List<String> constraints, List<String> preferences,
-	boolean needsClarification, String clarificationQuestion, Ranking ranking) {
+	boolean needsClarification, String clarificationQuestion, Ranking ranking, List<String> placeNames) {
 
 	public InterpretedQuestion(ChatIntent intent, String searchQuery, String region, AttractionType type,
 		Integer targetDay, boolean parkingRequired, List<String> constraints, List<String> preferences,
 		boolean needsClarification, String clarificationQuestion) {
 		this(intent, searchQuery, region, type, targetDay, parkingRequired, constraints, preferences,
-			needsClarification, clarificationQuestion, null);
+			needsClarification, clarificationQuestion, null, List.of());
+	}
+
+	public InterpretedQuestion(ChatIntent intent, String searchQuery, String region, AttractionType type,
+		Integer targetDay, boolean parkingRequired, List<String> constraints, List<String> preferences,
+		boolean needsClarification, String clarificationQuestion, Ranking ranking) {
+		this(intent, searchQuery, region, type, targetDay, parkingRequired, constraints, preferences,
+			needsClarification, clarificationQuestion, ranking, List.of());
 	}
 
 	public InterpretedQuestion {
 		Objects.requireNonNull(intent);
 		constraints = List.copyOf(constraints);
 		preferences = List.copyOf(preferences);
+		placeNames = placeNames.stream().map(String::strip).filter(name -> !name.isBlank()).distinct().limit(8).toList();
 		if (intent == ChatIntent.PLACE_INFO) {
 			type = null;
 		}
@@ -35,13 +43,15 @@ public record InterpretedQuestion(ChatIntent intent, String searchQuery, String 
 		if (needsClarification != (clarificationQuestion != null && !clarificationQuestion.isBlank())) {
 			throw new IllegalArgumentException("추가 질문 여부와 내용이 일치하지 않습니다.");
 		}
-		if (!needsClarification && intent != ChatIntent.OTHER && intent != ChatIntent.OFF_TOPIC && (searchQuery == null || searchQuery.isBlank())) {
+		if (!needsClarification && intent != ChatIntent.OTHER && intent != ChatIntent.OFF_TOPIC
+			&& !(intent == ChatIntent.MODIFY_ITINERARY && !placeNames.isEmpty()) && (searchQuery == null || searchQuery.isBlank())) {
 			throw new IllegalArgumentException("검색 문장이 필요합니다.");
 		}
 	}
 
 	public Optional<Criteria> toCriteria(int limit) {
-		if (needsClarification || intent == ChatIntent.OTHER || intent == ChatIntent.OFF_TOPIC) {
+		if (needsClarification || intent == ChatIntent.OTHER || intent == ChatIntent.OFF_TOPIC
+			|| searchQuery == null || searchQuery.isBlank()) {
 			return Optional.empty();
 		}
 		Ranking searchRanking = intent == ChatIntent.PLACE_INFO

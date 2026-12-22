@@ -36,9 +36,13 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		   최신 사용자 변경을 따르고, 확정된 일정은 trip만 기준으로 삼는다. 방문 순서로 시간을 추정하지 않는다.
 		2. 의도: 여행과 무관하면 OFF_TOPIC으로 분류한다. 특정 장소 정보 PLACE_INFO, 장소 추천 RECOMMENDATION, 새 일정 CREATE_ITINERARY,
 		   일정 변경·장소 추가 MODIFY_ITINERARY, 과거 답변 조회·날씨·기타 OTHER를 고른다.
+		   "여행 일정 추천"이나 숙소를 포함한 일정 요청은 CREATE_ITINERARY다. 장소 자체만 추천하면 RECOMMENDATION이다.
 		   필요한 대상이 맥락에도 없을 때만 확인 질문을 한다.
 		3. 검색: 판단 결과를 내부에서 검토하고 지정 JSON만 출력한다. 상세 정보는 장소명만 검색한다.
-		   장소 추가는 지칭한 이전 추천 장소명을 검색하고, 장소 교체는 새 장소의 특징을 검색한다.
+		   기존 일정에 앞서 추천한 장소를 추가할 때 placeNames에 지칭한 장소명을 각각 적는다.
+		   "추천한 곳을 추가"처럼 특정 그룹을 가리키면 그룹의 장소명을 모두 적고, 이름만 찾으면 searchQuery는 null이다.
+		   새 장소 후보가 필요하면 searchQuery에 특징을 적고, 여러 유형이 필요한 일정은 type을 null로 둔다.
+		   placeNames는 기존 추천·명시한 장소를 일정에 추가할 때만 사용한다. 나머지 의도에는 빈 배열이다.
 		   검색어에서 추천·추가 등의 지시어와 region으로 전달할 지역명을 뺀다.
 		   region은 명시되거나 확정된 지역, type은 사용자가 지정한 유형, parkingRequired는 주차 필수일 때만 true다.
 		   조건은 constraints, 선택적 선호는 preferences, 일차는 1부터 시작하는 targetDay로 기록한다.
@@ -50,20 +54,20 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		질문: "비 오면?"
 		{"intent":"RECOMMENDATION","searchQuery":"비 오는 날 실내에서 즐길 곳","region":"속초","type":null,
 		 "targetDay":2,"parkingRequired":false,"constraints":["실내"],"preferences":[],
-		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC"}
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[]}
 
 		[예시 2: 직전 제안 수락]
 		대화: "지금 경주에 비 와?" → "실시간 날씨는 확인할 수 없어요. 경주 날씨를 확인하는 방법을 알려드릴까요?"
 		질문: "ㅇㅇ 알려줘"
 		{"intent":"OTHER","searchQuery":null,"region":"경주","type":null,"targetDay":null,"parkingRequired":false,
-		 "constraints":[],"preferences":[],"needsClarification":false,"clarificationQuestion":null,"ranking":null}
+		 "constraints":[],"preferences":[],"needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[]}
 
 		[예시 3: 추천 장소를 기존 일정에 추가]
-		대화: "조용한 경주 산책 장소 알려줘" → "경주 물너울공원을 추천해요."
+		대화: "조용한 경주 산책 장소 알려줘" → "동방역과 물너울공원을 추천해요."
 		질문: "아까 추천한 곳 일정에 추가해줘"
-		{"intent":"MODIFY_ITINERARY","searchQuery":"물너울공원","region":"경주","type":null,
+		{"intent":"MODIFY_ITINERARY","searchQuery":null,"region":"경주","type":null,
 		 "targetDay":null,"parkingRequired":false,"constraints":[],"preferences":[],
-		 "needsClarification":false,"clarificationQuestion":null,"ranking":"PLACE_NAME"}
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"PLACE_NAME","placeNames":["동방역","물너울공원"]}
 		""";
 
 	private static final Map<String, Object> FORMAT = Map.of("response_format", responseFormat());
@@ -86,11 +90,13 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 	public InterpretedQuestion interpret(ChatContext context) {
 		try {
 			var payload = responseMapper.readTree(requestInterpretation(context));
-			// 일정 변경의 검색 문장만 누락되면 원문을 사용하고 나머지 필드는 그대로 검증한다.
+			// 일정 변경 대상이 해석되지 않으면 사용자에게 장소를 확인한다.
 			if (payload instanceof ObjectNode fields && "MODIFY_ITINERARY".equals(fields.path("intent").asString(""))
 				&& fields.path("needsClarification").isBoolean() && !fields.path("needsClarification").asBoolean()
-				&& fields.path("searchQuery").isNull()) {
-				fields.put("searchQuery", context.question());
+				&& fields.path("searchQuery").isNull()
+				&& fields.path("placeNames").isArray() && fields.path("placeNames").isEmpty()) {
+				fields.put("needsClarification", true);
+				fields.put("clarificationQuestion", "일정에 추가하거나 변경할 장소를 알려 주세요.");
 			}
 			var result = responseMapper.treeToValue(payload, InterpretedQuestion.class);
 			var trip = context.trip();
@@ -134,7 +140,7 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 			Map.entry("type", Map.of("anyOf", List.of(Map.of("type", "string", "enum", types), Map.of("type", "null")))),
 			Map.entry("targetDay", Map.of("type", List.of("integer", "null"))),
 			Map.entry("parkingRequired", Map.of("type", "boolean")),
-			Map.entry("constraints", strings), Map.entry("preferences", strings),
+			Map.entry("constraints", strings), Map.entry("preferences", strings), Map.entry("placeNames", strings),
 			Map.entry("needsClarification", Map.of("type", "boolean")), Map.entry("clarificationQuestion", text),
 			Map.entry("ranking", Map.of("anyOf", List.of(Map.of("type", "string", "enum", Ranking.values()), Map.of("type", "null")))));
 		var schema = Map.of("type", "object", "properties", properties,

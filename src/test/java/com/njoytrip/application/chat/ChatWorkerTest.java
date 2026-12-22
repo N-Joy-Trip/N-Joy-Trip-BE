@@ -10,6 +10,7 @@ import static org.mockito.Mockito.times;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -65,7 +66,7 @@ class ChatWorkerTest {
 
 	@Test
 	void savesMockAnswerOnce() {
-		var worker = new ChatWorker(work, contexts, new MockTravelChatBot(), events);
+		var worker = new ChatWorker(work, contexts, new MockTravelChatBot(), events, Optional.empty(), null);
 
 		worker.processDueMessages();
 		worker.processDueMessages();
@@ -81,7 +82,7 @@ class ChatWorkerTest {
 		ChatBot bot = mock(ChatBot.class);
 		willThrow(new IllegalStateException("answer generation failed"))
 			.given(bot).streamAnswer(any(), any());
-		var worker = new ChatWorker(work, contexts, bot, events);
+		var worker = new ChatWorker(work, contexts, bot, events, Optional.empty(), null);
 
 		var firstAttemptStartedAt = LocalDateTime.now();
 		worker.processDueMessages();
@@ -140,7 +141,7 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		new ChatWorker(work, contexts, new MockTravelChatBot(), events).processDueMessages();
+		new ChatWorker(work, contexts, new MockTravelChatBot(), events, Optional.empty(), null).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAnswer()).isNull();

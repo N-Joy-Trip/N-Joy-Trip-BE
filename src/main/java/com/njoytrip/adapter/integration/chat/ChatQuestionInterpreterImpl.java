@@ -1,16 +1,15 @@
 package com.njoytrip.adapter.integration.chat;
 
-import java.net.URI;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import org.springframework.http.MediaType;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.openai.OpenAiChatOptions;
+
+import com.openai.errors.OpenAIServiceException;
 
 import com.njoytrip.application.chat.ChatContext;
 import com.njoytrip.application.chat.ChatIntent;
@@ -20,12 +19,11 @@ import com.njoytrip.domain.attraction.enums.AttractionType;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-final class SsafyQuestionInterpreter implements ChatQuestionInterpreter {
+final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 
 	private static final Pattern RELATIVE_LOCATION = Pattern.compile("^(?:거기|그곳|여기|이곳|그\\s*장소)\\s*(?:근처|주변|인근)");
 
@@ -51,49 +49,33 @@ final class SsafyQuestionInterpreter implements ChatQuestionInterpreter {
 		예를 들어 해변을 실내 문화시설로 바꿔 달라는 요청의 searchQuery는 "실내 문화시설"이다.
 		""";
 
-	private static final JsonMapper JSON = JsonMapper.builder()
-		.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
-			DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-		.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-		.build();
+	private static final Map<String, Object> FORMAT = Map.of("response_format", responseFormat());
 
-	private static final Map<String, Object> FORMAT = responseFormat();
+	private final ChatClient chatClient;
+	private final JsonMapper jsonMapper;
+	private final JsonMapper responseMapper;
 
-	private final RestClient client;
-	private final URI endpoint;
-	private final String model;
-
-	SsafyQuestionInterpreter(RestClient client, URI endpoint, String model) {
-		this.client = client;
-		this.endpoint = endpoint;
-		this.model = model;
+	ChatQuestionInterpreterImpl(ChatClient chatClient, JsonMapper jsonMapper) {
+		this.chatClient = chatClient;
+		this.jsonMapper = jsonMapper;
+		this.responseMapper = jsonMapper.rebuild()
+			.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
+				DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+			.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+			.build();
 	}
 
 	@Override
 	public InterpretedQuestion interpret(ChatContext context) {
 		try {
-			var messages = List.of(Map.of("role", "developer", "content", INSTRUCTIONS),
-				Map.of("role", "user", "content", JSON.writeValueAsString(context)));
-			var response = client.post().uri(endpoint).contentType(MediaType.APPLICATION_JSON)
-				.body(Map.of("model", model, "messages", messages, "response_format", FORMAT))
-				.retrieve().body(JsonNode.class);
-			if (response == null) {
-				throw new IllegalStateException("질문 해석 응답이 비어 있습니다.");
-			}
-			var choice = response.path("choices").path(0);
-			var message = choice.path("message");
-			if (!"stop".equals(choice.path("finish_reason").asString("")) || message.hasNonNull("refusal")
-				|| !message.path("content").isString()) {
-				throw new IllegalStateException("질문 해석이 완료되지 않았습니다.");
-			}
-			var payload = JSON.readTree(message.path("content").asString());
+			var payload = responseMapper.readTree(requestInterpretation(context));
 			// 일정 변경의 검색 문장만 누락되면 원문을 사용하고 나머지 필드는 그대로 검증한다.
 			if (payload instanceof ObjectNode fields && "MODIFY_ITINERARY".equals(fields.path("intent").asString(""))
 				&& fields.path("needsClarification").isBoolean() && !fields.path("needsClarification").asBoolean()
 				&& fields.path("searchQuery").isNull()) {
 				fields.put("searchQuery", context.question());
 			}
-			var result = JSON.treeToValue(payload, InterpretedQuestion.class);
+			var result = responseMapper.treeToValue(payload, InterpretedQuestion.class);
 			var trip = context.trip();
 			if (result == null || (result.targetDay() != null && trip.startDate() != null
 				&& result.targetDay() > ChronoUnit.DAYS.between(trip.startDate(), trip.endDate()) + 1)) {
@@ -107,12 +89,20 @@ final class SsafyQuestionInterpreter implements ChatQuestionInterpreter {
 					result.parkingRequired(), result.constraints(), result.preferences(), true, "어느 장소 근처를 찾으세요?");
 			}
 			return result;
-		} catch (RestClientResponseException exception) {
-			throw new IllegalStateException("질문 해석 HTTP 오류 " + exception.getStatusCode().value());
 		} catch (JacksonException exception) {
 			throw new IllegalStateException("질문 해석 응답 형식이 유효하지 않습니다.");
-		} catch (RestClientException exception) {
-			// 워커가 예외를 로그에 기록하므로 대화 원문과 외부 응답 본문은 전달하지 않는다.
+		}
+	}
+
+	private String requestInterpretation(ChatContext context) {
+		var input = jsonMapper.writeValueAsString(context);
+		try {
+			var response = chatClient.prompt().system(INSTRUCTIONS).user(input)
+				.options(OpenAiChatOptions.builder().extraBody(FORMAT)).call().chatResponse();
+			return response.getResult().getOutput().getText();
+		} catch (OpenAIServiceException exception) {
+			throw new IllegalStateException("질문 해석 HTTP 오류 " + exception.statusCode());
+		} catch (RuntimeException exception) {
 			throw new IllegalStateException("질문 해석 요청 또는 응답 처리에 실패했습니다.");
 		}
 	}

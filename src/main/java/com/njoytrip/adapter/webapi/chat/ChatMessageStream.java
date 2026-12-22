@@ -113,6 +113,6 @@ public class ChatMessageStream {
 	}
 
 	private ChatMessageFinished result(ChatMessage message) {
-		return new ChatMessageFinished(message.getId(), message.getStatus(), message.getAnswer());
+		return new ChatMessageFinished(message.getId(), message.getStatus(), message.getAnswer(), message.getProposalId());
 	}
 }

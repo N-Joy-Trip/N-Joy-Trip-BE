@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.njoytrip.application.chat.TripContext;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
+import com.njoytrip.domain.trip.TripProposal;
 
 public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long> {
 
@@ -24,8 +25,11 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		""")
 	Optional<ChatMessage> findWithOwnedTrip(long messageId);
 
+	@Query("select m.room.memberId from ChatMessage m where m.id = :id and m.room.trip.id = :tripId")
+	Optional<Long> findRoomOwner(long id, long tripId);
+
 	@Query("""
-		select p.id, a.id, a.name, p.visitDate, p.visitOrder
+		select p.id, a.id, a.name, p.visitDate, p.visitOrder, p.memo
 		from TripPlace p join p.attraction a
 		where p.trip.id = :planId
 		order by p.visitDate asc nulls last, p.visitOrder asc
@@ -87,6 +91,13 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
 		""")
 	int complete(@Param("id") long id, @Param("attempt") int attempt, @Param("answer") String answer);
+
+	@Modifying
+	@Query("""
+		update ChatMessage m set m.status = COMPLETED, m.answer = :answer, m.processingUntil = null, m.proposal = :proposal
+		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
+		""")
+	int completeWithProposal(long id, int attempt, String answer, TripProposal proposal);
 
 	@Transactional
 	@Modifying

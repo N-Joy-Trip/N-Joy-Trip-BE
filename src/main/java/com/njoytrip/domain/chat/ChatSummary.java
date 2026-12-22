@@ -16,6 +16,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatSummary {
 
+	public static final int MAX_LENGTH = 5_000;
+
 	@Id
 	private Long roomId;
 

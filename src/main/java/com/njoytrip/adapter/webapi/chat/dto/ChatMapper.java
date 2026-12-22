@@ -11,6 +11,6 @@ public final class ChatMapper {
 
 	public static MessageResponse toMessageResponse(ChatMessage message) {
 		return new MessageResponse(message.getId(), message.getRoomId(), message.getQuestion(),
-			message.getAnswer(), message.getStatus(), message.getCreatedAt(), message.getProposalId());
+			message.getAnswer(), message.getStatus(), message.getCreatedAt(), message.getProposalId(), message.getRecommendations());
 	}
 }

@@ -26,7 +26,6 @@ public class ChatSummaryService {
 
 	static final int RECENT_TURNS = 5;
 	private static final int SUMMARY_BATCH_SIZE = 5;
-	static final int MAX_SUMMARY_LENGTH = 4_000;
 
 	private final ChatMessageWorkRepository work;
 	private final ChatSummaryRepository summaries;
@@ -67,7 +66,7 @@ public class ChatSummaryService {
 		}
 		var turns = batch.stream().map(m -> new ConversationTurn(m.getQuestion(), m.getAnswer())).toList();
 		String summary = summarizer.summarize(previous.map(ChatSummary::getSummary).orElse(null), turns);
-		if (summary == null || summary.isBlank() || summary.length() > MAX_SUMMARY_LENGTH) {
+		if (summary == null || summary.isBlank() || summary.codePointCount(0, summary.length()) > ChatSummary.MAX_LENGTH) {
 			throw new IllegalStateException("Invalid chat summary");
 		}
 		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {

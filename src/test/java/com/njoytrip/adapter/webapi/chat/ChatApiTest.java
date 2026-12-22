@@ -42,6 +42,8 @@ import com.njoytrip.application.member.required.MemberRepository;
 import com.njoytrip.application.trip.required.TripRepository;
 import com.njoytrip.application.chat.required.ChatBot;
 import com.njoytrip.application.chat.required.ChatQuestionInterpreter;
+import com.njoytrip.domain.attraction.enums.AttractionType;
+import com.njoytrip.domain.chat.ChatRecommendation;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.member.MemberFixture;
 import com.njoytrip.domain.member.Nickname;
@@ -159,6 +161,28 @@ class ChatApiTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.content").isEmpty())
 			.andExpect(jsonPath("$.hasNext").value(false));
+	}
+
+	@Test
+	void reconnectReadsSavedRecommendationCards() throws Exception {
+		var messagePath = submitQuestion();
+		long messageId = Long.parseLong(messagePath.substring(messagePath.lastIndexOf('/') + 1));
+		int attempt = work.claim(messageId, 120, 3);
+		var card = new ChatRecommendation(42L, "물빛전시관", "속초시", "https://example.com/place.jpg",
+			AttractionType.CULTURAL_FACILITY, 38.2, 128.5, "실내에서 전시를 볼 수 있습니다.");
+		assertThat(work.completeWithRecommendations(messageId, attempt, "물빛전시관을 추천해요.", List.of(card)))
+			.isEqualTo(1);
+		entityManager.clear();
+
+		mvc.perform(get(messagePath).cookie(owner)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.recommendations[0].attractionId").value(42))
+			.andExpect(jsonPath("$.recommendations[0].imageUrl").value("https://example.com/place.jpg"))
+			.andExpect(jsonPath("$.recommendations[0].evidence").value("실내에서 전시를 볼 수 있습니다."));
+		var stream = mvc.perform(get(messagePath + "/events").cookie(owner).accept(MediaType.TEXT_EVENT_STREAM))
+			.andExpect(request().asyncStarted()).andReturn();
+		mvc.perform(asyncDispatch(stream)).andExpect(status().isOk())
+			.andExpect(result -> assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+				.contains("event:answer", "recommendations", "물빛전시관"));
 	}
 
 	@Test

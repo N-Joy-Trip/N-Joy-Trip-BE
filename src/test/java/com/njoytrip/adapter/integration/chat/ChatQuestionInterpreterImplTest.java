@@ -66,6 +66,8 @@ class ChatQuestionInterpreterImplTest {
 		assertThat(server.authorization()).isEqualTo("Bearer test");
 		assertThat(payload.path("model").asString()).isEqualTo("gpt-5.4-mini");
 		assertThat(payload.path("messages").path(0).path("role").asString()).isEqualTo("developer");
+		assertThat(payload.path("messages").path(0).path("content").asString())
+			.contains("[판단 순서]", "직전 제안 수락", "아까 추천한 곳 일정에 추가해줘");
 		assertThat(payload.path("messages").path(1).path("content").asString()).isEqualTo(JSON.writeValueAsString(CONTEXT));
 		assertThat(payload.path("response_format").path("json_schema").path("strict").asBoolean()).isTrue();
 	}

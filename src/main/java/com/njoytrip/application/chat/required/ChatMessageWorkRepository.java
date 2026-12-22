@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.njoytrip.application.chat.TripContext;
 import com.njoytrip.domain.chat.ChatMessage;
+import com.njoytrip.domain.chat.ChatRecommendation;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.trip.TripProposal;
 
@@ -96,6 +97,15 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
 		""")
 	int complete(@Param("id") long id, @Param("attempt") int attempt, @Param("answer") String answer);
+
+	@Transactional
+	@Modifying
+	@Query("""
+		update ChatMessage m set m.status = COMPLETED, m.answer = :answer, m.processingUntil = null,
+		  m.recommendations = :recommendations
+		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
+		""")
+	int completeWithRecommendations(long id, int attempt, String answer, List<ChatRecommendation> recommendations);
 
 	@Modifying
 	@Query("""

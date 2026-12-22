@@ -79,7 +79,6 @@ dependencies {
     // s3
     implementation(platform("software.amazon.awssdk:bom:2.59.10"))
     implementation("software.amazon.awssdk:s3")
-    implementation("software.amazon.awssdk:sqs")
 
     mockitoAgent("org.mockito:mockito-core") { isTransitive = false }
 }

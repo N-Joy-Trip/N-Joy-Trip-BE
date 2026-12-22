@@ -14,6 +14,7 @@ public class ChatWorkerConfig {
 	@Bean(defaultCandidate = false)
 	ThreadPoolTaskScheduler chatScheduler() {
 		var scheduler = new ThreadPoolTaskScheduler();
+		scheduler.setPoolSize(1);
 		scheduler.setThreadNamePrefix("chat-dispatch-");
 		return scheduler;
 	}

@@ -22,11 +22,15 @@ record ChatSummarizerImpl(ChatClient chatClient, JsonMapper jsonMapper) implemen
 	public String summarize(String previousSummary, List<ConversationTurn> turns) {
 		var input = jsonMapper.writeValueAsString(new Input(ChatPromptPrivacy.redact(previousSummary), ChatPromptPrivacy.turns(turns)));
 		try {
-			var response = chatClient.prompt().system(INSTRUCTIONS).user(input).call().chatResponse();
-			return response.getResult().getOutput().getText();
+			var result = chatClient.prompt().system(INSTRUCTIONS).user(input).call().chatResponse().getResult();
+			String summary = result.getOutput().getText();
+			if ("stop".equalsIgnoreCase(result.getMetadata().getFinishReason()) && summary != null && !summary.isBlank()) {
+				return summary;
+			}
 		} catch (RuntimeException exception) {
 			throw new IllegalStateException("Chat summary request failed");
 		}
+		throw new IllegalStateException("Incomplete chat summary response");
 	}
 
 	private record Input(String previousSummary, List<ConversationTurn> turns) {}

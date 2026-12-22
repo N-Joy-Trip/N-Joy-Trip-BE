@@ -34,9 +34,10 @@ dependencies {
     implementation(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
     implementation("org.springframework.ai:spring-ai-ollama")
 
-    // GMS chat summary
+    // Chat models
     implementation("org.springframework.ai:spring-ai-client-chat")
     implementation("org.springframework.ai:spring-ai-openai")
+    implementation("org.springframework.ai:spring-ai-google-genai")
 
     // Google OAuth2 login
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")

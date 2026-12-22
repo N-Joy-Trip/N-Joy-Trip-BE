@@ -41,6 +41,7 @@ public class TripModifyService implements TripCreator {
         trip.update(title, startDate, endDate);
         if (datesChanged) {
             unassignOutOfRangePlaces(trip);
+            trip.increaseRevision();
         }
     }
 

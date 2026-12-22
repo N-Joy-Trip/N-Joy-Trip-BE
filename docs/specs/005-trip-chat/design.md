@@ -19,7 +19,7 @@ sequenceDiagram
         SSE-->>Web: 저장된 결과를 answer로 전송
     else 답변 대기
         Worker->>DB: 폴링으로 메시지 확보, PROCESSING 기록
-        Worker->>Bot: 질문과 최근 완료 대화 전달
+        Worker->>Bot: 현재 질문, 최근 완료 대화와 여행 일정 전달
         loop 답변 조각 생성
             Bot-->>Worker: 텍스트 조각
             Worker->>SSE: 지금까지 생성한 텍스트
@@ -45,6 +45,12 @@ sequenceDiagram
 - 실행하려면 로컬 백엔드에 `CHAT_ENABLED=true`를 설정한다. 기본값은 `false`다.
 
 코드 · [ChatApi.java](../../../src/main/java/com/njoytrip/adapter/webapi/chat/ChatApi.java) · [ChatWorker.java](../../../src/main/java/com/njoytrip/application/chat/ChatWorker.java) · [ChatMessageStream.java](../../../src/main/java/com/njoytrip/adapter/webapi/chat/ChatMessageStream.java) · [Flyway V9](../../../src/main/resources/db/migration/V9__create_chat.sql)
+
+### 현재 대화 맥락 구성 (CHAT-05·06)
+
+[ChatContextService](../../../src/main/java/com/njoytrip/application/chat/ChatContextService.java)는 워커가 확보한 메시지 ID로 방과 여행을 함께 읽고 두 소유자가 일치하는지 확인한다. 현재 메시지보다 ID가 작은 같은 방의 완료 대화 중 최근 5쌍을 오래된 순서로 전달한다. 여행 제목과 기간은 현재 Trip에서 읽는다.
+
+방문 목록은 관광지와 조인해 방문 ID, 관광지 ID, 이름, 방문일, 방문 순서만 한 번에 조회한다. 날짜와 방문 순서로 정렬하고 날짜 미지정 방문은 마지막에 둔다. 같은 관광지를 재방문하면 방문 ID로 구분한다. 읽기 트랜잭션이 끝난 뒤 워커가 ChatContext를 ChatBot에 전달한다. 누적 요약은 연동 전까지 null이다.
 
 ## LLM·RAG 확장 설계
 

@@ -10,12 +10,27 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.njoytrip.application.chat.TripContext;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
 public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long> {
 
 	Optional<ChatMessage> findById(long id);
+
+	@Query("""
+		select m from ChatMessage m join fetch m.room r join fetch r.trip t
+		where m.id = :messageId and r.memberId = t.memberId
+		""")
+	Optional<ChatMessage> findWithOwnedTrip(long messageId);
+
+	@Query("""
+		select p.id, a.id, a.name, p.visitDate, p.visitOrder
+		from TripPlace p join p.attraction a
+		where p.trip.id = :planId
+		order by p.visitDate asc nulls last, p.visitOrder asc
+		""")
+	List<TripContext.Visit> findVisits(long planId);
 
 	@Query("""
 		select m from ChatMessage m where m.room.id = :roomId and m.id < :before and m.status = COMPLETED

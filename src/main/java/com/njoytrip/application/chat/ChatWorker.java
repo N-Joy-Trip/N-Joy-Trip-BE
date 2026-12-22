@@ -6,9 +6,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.njoytrip.application.chat.provider.ChatContextFinder;
 import com.njoytrip.application.chat.required.ChatBot;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
-import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
 import lombok.RequiredArgsConstructor;
@@ -23,9 +23,9 @@ public class ChatWorker {
 	private static final int MAX_ATTEMPTS = 3;
 	private static final int LEASE_SECONDS = 120;
 	private static final int BATCH_SIZE = 20;
-	private static final int HISTORY_SIZE = 5;
 
 	private final ChatMessageWorkRepository work;
+	private final ChatContextFinder contexts;
 	private final ChatBot bot;
 	private final ApplicationEventPublisher events;
 
@@ -36,17 +36,16 @@ public class ChatWorker {
 		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, BATCH_SIZE))) {
 			int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
 			if (attempt > 0) {
-				work.findById(id).ifPresent(message -> process(message, attempt));
+				process(id, attempt);
 			}
 		}
 	}
 
-	private void process(ChatMessage message, int attempt) {
-		long id = message.getId();
+	private void process(long id, int attempt) {
 		var answer = new StringBuilder();
 		try {
-			var history = work.findRecentCompleted(message.getRoomId(), id, PageRequest.of(0, HISTORY_SIZE));
-			bot.streamAnswer(message.getQuestion(), history.reversed(), chunk -> {
+			var context = contexts.findContext(id);
+			bot.streamAnswer(context, chunk -> {
 				if (!chunk.isEmpty()) {
 					answer.append(chunk);
 					events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));

@@ -2,7 +2,7 @@ package com.njoytrip.application.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
@@ -24,6 +24,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.njoytrip.NJoyTripTestConfiguration;
 import com.njoytrip.adapter.integration.chat.MockTravelChatBot;
+import com.njoytrip.application.chat.provider.ChatContextFinder;
 import com.njoytrip.application.chat.required.ChatBot;
 import com.njoytrip.application.chat.required.ChatMessageRepository;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
@@ -43,6 +44,7 @@ class ChatWorkerTest {
 	private static final String QUESTION = "서울 여행지를 추천해 줘";
 
 	@Autowired ChatMessageWorkRepository work;
+	@Autowired ChatContextFinder contexts;
 	@Autowired ChatMessageRepository messages;
 	@Autowired ChatRoomRepository rooms;
 	@Autowired MemberRepository members;
@@ -63,7 +65,7 @@ class ChatWorkerTest {
 
 	@Test
 	void savesMockAnswerOnce() {
-		var worker = new ChatWorker(work, new MockTravelChatBot(), events);
+		var worker = new ChatWorker(work, contexts, new MockTravelChatBot(), events);
 
 		worker.processDueMessages();
 		worker.processDueMessages();
@@ -78,8 +80,8 @@ class ChatWorkerTest {
 	void retriesDueMessagesAndStopsAfterThirdFailure() {
 		ChatBot bot = mock(ChatBot.class);
 		willThrow(new IllegalStateException("answer generation failed"))
-			.given(bot).streamAnswer(eq(QUESTION), eq(List.of()), any());
-		var worker = new ChatWorker(work, bot, events);
+			.given(bot).streamAnswer(any(), any());
+		var worker = new ChatWorker(work, contexts, bot, events);
 
 		var firstAttemptStartedAt = LocalDateTime.now();
 		worker.processDueMessages();
@@ -100,7 +102,9 @@ class ChatWorkerTest {
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAttemptCount()).isEqualTo(3);
-		then(bot).should(times(3)).streamAnswer(eq(QUESTION), eq(List.of()), any());
+		then(bot).should(times(3)).streamAnswer(argThat(context ->
+			context.messageId() == messageId && QUESTION.equals(context.question()) && context.history().isEmpty()
+				&& context.trip().title().equals("서울 여행")), any());
 	}
 
 	@Test
@@ -136,7 +140,7 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		new ChatWorker(work, new MockTravelChatBot(), events).processDueMessages();
+		new ChatWorker(work, contexts, new MockTravelChatBot(), events).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAnswer()).isNull();

@@ -13,7 +13,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.njoytrip.NJoyTripTestConfiguration;
@@ -52,19 +56,20 @@ class ChatWorkerTest {
 	@Autowired ApplicationEventPublisher events;
 
 	private long messageId;
+	private ChatRoom room;
 
 	@BeforeEach
 	void createMessage() {
 		var identity = MemberFixture.createOAuthIdentity(UUID.randomUUID().toString());
 		var member = members.save(MemberFixture.createMember(identity));
 		var trip = trips.save(Trip.create(member.getId(), "서울 여행", null, null));
-		var room = rooms.save(ChatRoom.create(trip));
+		room = rooms.save(ChatRoom.create(trip));
 		messageId = messages.save(ChatMessage.create(room, QUESTION)).getId();
 	}
 
 	@Test
 	void savesMockAnswerOnce() {
-		var worker = new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events);
+		var worker = new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events, new SyncTaskExecutor(), 1);
 
 		worker.processDueMessages();
 		worker.processDueMessages();
@@ -80,7 +85,7 @@ class ChatWorkerTest {
 		ChatBot bot = mock(ChatBot.class);
 		willThrow(new IllegalStateException("answer generation failed"))
 			.given(bot).streamAnswer(eq(QUESTION), eq(List.of()), any());
-		var worker = new ChatWorker(work, bot, events);
+		var worker = new ChatWorker(work, bot, events, new SyncTaskExecutor(), 1);
 
 		var firstAttemptStartedAt = LocalDateTime.now();
 		worker.processDueMessages();
@@ -137,10 +142,57 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events).processDueMessages();
+		new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events, new SyncTaskExecutor(), 1).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAnswer()).isNull();
+	}
+
+	@Test
+	void waitsForPreviousQuestionWhileOtherRoomsCanRun() throws Exception {
+		long nextInRoom = messages.save(ChatMessage.create(room, "두 번째 질문")).getId();
+		var otherTrip = trips.save(Trip.create(room.getMemberId(), "별도 여행", null, null));
+		var otherRoom = rooms.save(ChatRoom.create(otherTrip));
+		long otherId = messages.save(ChatMessage.create(otherRoom, "다른 방 질문")).getId();
+		jdbc.sql("UPDATE chat_message SET next_dispatch_at=TIMESTAMPADD(SECOND, 60, CURRENT_TIMESTAMP) WHERE id=?")
+			.param(messageId).update();
+		assertThat(work.findDue(3, PageRequest.of(0, 10))).contains(otherId).doesNotContain(nextInRoom);
+		makeDue();
+
+		var started = new CountDownLatch(2);
+		var finish = new CountDownLatch(1);
+		ChatBot bot = (question, history, onChunk) -> {
+			started.countDown();
+			try {
+				if (!finish.await(5, TimeUnit.SECONDS)) {
+					throw new IllegalStateException("Parallel chat tasks did not arrive");
+				}
+			} catch (InterruptedException exception) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException(exception);
+			}
+			onChunk.accept(question);
+		};
+
+		try (var executor = Executors.newFixedThreadPool(2)) {
+			var worker = new ChatWorker(work, bot, events, executor::execute, 2);
+			worker.processDueMessages();
+			try {
+				assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+				assertThat(work.findById(nextInRoom).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.PENDING);
+			} finally {
+				finish.countDown();
+			}
+		}
+
+		assertThat(work.findDue(3, PageRequest.of(0, 10))).contains(nextInRoom);
+		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
+		assertThat(work.findById(otherId).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
+
+		var nextWorker = new ChatWorker(work, (question, history, onChunk) -> onChunk.accept(question),
+			events, new SyncTaskExecutor(), 1);
+		nextWorker.processDueMessages();
+		assertThat(work.findById(nextInRoom).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 	}
 
 	private ChatMessage message() {

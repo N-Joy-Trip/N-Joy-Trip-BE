@@ -27,6 +27,11 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		select m.id from ChatMessage m
 		where m.status in (PENDING, PROCESSING) and m.nextDispatchAt <= local datetime
 		  and (m.processingUntil is null or m.processingUntil <= local datetime) and m.attemptCount < :maxAttempts
+		  and not exists (
+		    select previous.id from ChatMessage previous
+		    where previous.room.id = m.room.id and previous.id < m.id
+		      and previous.status in (PENDING, PROCESSING)
+		  )
 		order by m.nextDispatchAt, m.id
 		""")
 	List<Long> findDue(@Param("maxAttempts") int maxAttempts, Pageable pageable);

@@ -40,3 +40,8 @@ management:
 
 monitoring:
   prometheus-source: ${PROMETHEUS_SOURCE:172.31.5.101/32}
+
+attraction:
+  embedding:
+    enabled: ${ATTRACTION_EMBEDDING_ENABLED:false}
+    base-url: ${ATTRACTION_EMBEDDING_BASE_URL:https://gms.ssafy.io/gmsapi/api.openai.com/v1}

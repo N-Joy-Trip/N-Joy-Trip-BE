@@ -31,6 +31,53 @@ final class TripProposalGeneratorImpl implements TripProposalGenerator {
 		방문 순서는 날짜별로 1부터 증가하며 시각과 일치해야 합니다. 이유는 방문마다 한국어 한 문장으로 적으세요.
 		유효한 일정을 제안할 수 없으면 visits를 빈 배열로 반환하세요.
 		""";
+	private static final String EXAMPLES = """
+		다음은 응답 형식 예시입니다. 예시의 장소, ID, 날짜는 새 요청에 재사용하지 마세요.
+
+		예시 1 — 기존 방문을 유지하고 앞서 추천한 장소 추가
+		입력:
+		{"context":{"messageId":101,"roomId":4,"question":"아까 추천한 전시관도 추가해줘","history":[
+		  {"question":"갈 만한 전시관 있어?","answer":"물빛전시관을 추천해요."}],"summary":null,
+		  "trip":{"planId":10,"title":"하루 여행","startDate":"2027-03-12","endDate":"2027-03-12","revision":2,
+		    "visits":[{"placeId":21,"attractionId":501,"name":"솔빛공원","visitDate":"2027-03-12","visitOrder":1}]}},
+		 "question":{"intent":"MODIFY_ITINERARY","searchQuery":"물빛전시관","region":null,"type":"CULTURAL_FACILITY",
+		   "targetDay":1,"parkingRequired":false,"constraints":[],"preferences":[],"needsClarification":false,
+		   "clarificationQuestion":null,"ranking":"PLACE_NAME"},
+		 "candidates":[{"attractionId":502,"name":"물빛전시관","address":"가상시 마을길 10",
+		   "operatingInfo":{"operatingHours":"10:00~18:00","closedDays":"매주 월요일"}}]}
+		출력:
+		{"visits":[
+		  {"sourcePlaceId":21,"attractionId":501,"visitDate":"2027-03-12","startTime":null,"endTime":null,
+		   "visitOrder":1,"reason":"기존 방문을 유지합니다.","revisit":false},
+		  {"sourcePlaceId":null,"attractionId":502,"visitDate":"2027-03-12","startTime":"14:00","endTime":"15:00",
+		   "visitOrder":2,"reason":"앞서 추천한 전시관을 운영시간에 방문합니다.","revisit":false}]}
+
+		예시 2 — 기존 장소를 둘째 날로 이동
+		입력:
+		{"context":{"messageId":102,"roomId":4,"question":"전시관은 둘째 날 오전으로 옮겨줘","history":[],"summary":null,
+		  "trip":{"planId":10,"title":"이틀 여행","startDate":"2027-03-12","endDate":"2027-03-13","revision":3,
+		    "visits":[{"placeId":22,"attractionId":502,"name":"물빛전시관","visitDate":"2027-03-12","visitOrder":1}]}},
+		 "question":{"intent":"MODIFY_ITINERARY","searchQuery":"물빛전시관","region":null,"type":"CULTURAL_FACILITY",
+		   "targetDay":2,"parkingRequired":false,"constraints":["오전 방문"],"preferences":[],"needsClarification":false,
+		   "clarificationQuestion":null,"ranking":"PLACE_NAME"},
+		 "candidates":[{"attractionId":502,"name":"물빛전시관","address":"가상시 마을길 10",
+		   "operatingInfo":{"operatingHours":"10:00~18:00","closedDays":"매주 월요일"}}]}
+		출력:
+		{"visits":[{"sourcePlaceId":22,"attractionId":502,"visitDate":"2027-03-13","startTime":"10:00","endTime":"11:00",
+		  "visitOrder":1,"reason":"같은 방문을 둘째 날 오전 운영시간으로 옮깁니다.","revisit":false}]}
+
+		예시 3 — 확정 가능한 후보가 없는 신규 일정
+		입력:
+		{"context":{"messageId":103,"roomId":4,"question":"오전에 전망대에 들르는 일정을 짜줘","history":[],"summary":null,
+		  "trip":{"planId":11,"title":"전망대 여행","startDate":"2027-03-12","endDate":"2027-03-12","revision":0,"visits":[]}},
+		 "question":{"intent":"CREATE_ITINERARY","searchQuery":"전망대","region":null,"type":"TOURIST_SPOT",
+		   "targetDay":1,"parkingRequired":false,"constraints":["오전 방문"],"preferences":[],"needsClarification":false,
+		   "clarificationQuestion":null,"ranking":"BALANCED"},
+		 "candidates":[{"attractionId":503,"name":"구름전망대","address":"가상시 산길 30",
+		   "operatingInfo":{"operatingHours":null,"closedDays":null}}]}
+		출력:
+		{"visits":[]}
+		""";
 	private static final String SCHEMA = """
 		{"type":"object","additionalProperties":false,"required":["visits"],"properties":{
 		  "visits":{"type":"array","maxItems":50,"items":{"type":"object","additionalProperties":false,
@@ -68,7 +115,7 @@ final class TripProposalGeneratorImpl implements TripProposalGenerator {
 				.map(a -> new Candidate(a.getId(), a.getName(), a.getAddress(), a.getOperatingInfo()))
 				.toList();
 			var input = jsonMapper.writeValueAsString(new Input(context, question, places));
-			var response = chatClient.prompt().system(INSTRUCTIONS).user(input)
+			var response = chatClient.prompt().system(INSTRUCTIONS + "\n" + EXAMPLES).user(input)
 				.options(OpenAiChatOptions.builder().extraBody(schemaOptions)).call().chatResponse();
 			var output = responseMapper.readValue(response.getResult().getOutput().getText(), Output.class);
 			return List.copyOf(output.visits());

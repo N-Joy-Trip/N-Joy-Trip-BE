@@ -38,6 +38,13 @@ class TripProposalGeneratorImplTest {
 			assertThat(visits.getFirst().startTime()).isEqualTo(LocalTime.of(9, 0));
 			assertThat(visits.getFirst().sourcePlaceId()).isEqualTo(5L);
 			var request = server.request();
+			var examples = request.path("messages").get(0).path("content").asString();
+			assertThat(examples).contains(
+				"기존 방문을 유지하고 앞서 추천한 장소 추가",
+				"\"sourcePlaceId\":null,\"attractionId\":502",
+				"기존 장소를 둘째 날로 이동",
+				"\"sourcePlaceId\":22,\"attractionId\":502",
+				"{\"visits\":[]}");
 			var schema = request.path("response_format").path("json_schema");
 			assertThat(schema.path("strict").asBoolean()).isTrue();
 			assertThat(schema.path("schema").path("properties").path("visits").path("type").asString()).isEqualTo("array");

@@ -159,6 +159,24 @@ class ChatWorkerTest {
 		assertThat(message().getAnswer()).isNull();
 	}
 
+
+	@Test
+	void completedMessageCannotBeFailedByExpirySweep() {
+		work.claim(messageId, 120, 3);
+		expireLease();
+		work.claim(messageId, 120, 3);
+		expireLease();
+		int attempt = work.claim(messageId, 120, 3);
+		expireLease();
+
+		assertThat(work.findExpiredIds(3, PageRequest.of(0, 10))).contains(messageId);
+		assertThat(work.complete(messageId, attempt, "완료된 답변")).isEqualTo(1);
+
+		assertThat(work.failExpired(messageId, 3)).isZero();
+		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
+		assertThat(message().getAnswer()).isEqualTo("완료된 답변");
+	}
+
 	@Test
 	void waitsForPreviousQuestionWhileOtherRoomsCanRun() throws Exception {
 		long nextInRoom = messages.save(ChatMessage.create(room, "두 번째 질문")).getId();

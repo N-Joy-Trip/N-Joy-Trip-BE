@@ -33,6 +33,7 @@ public class ChatWorker {
 	private static final int MAX_ATTEMPTS = 3;
 	private static final int LEASE_SECONDS = 120;
 	private static final int HISTORY_SIZE = 5;
+	private static final int EXPIRED_BATCH_SIZE = 100;
 
 	private final ChatMessageWorkRepository work;
 	private final ChatBot bot;
@@ -63,7 +64,10 @@ public class ChatWorker {
 	@Scheduled(fixedDelayString = "${chat.poll-interval}", initialDelayString = "${chat.poll-interval}",
 		scheduler = "chatScheduler")
 	void processDueMessages() {
-		work.failExpired(MAX_ATTEMPTS);
+		// Read candidates without locking the dispatch index, then update each row by primary key.
+		for (long id : work.findExpiredIds(MAX_ATTEMPTS, PageRequest.of(0, EXPIRED_BATCH_SIZE))) {
+			work.failExpired(id, MAX_ATTEMPTS);
+		}
 		dispatchDueMessages();
 	}
 

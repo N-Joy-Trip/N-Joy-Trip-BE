@@ -1,5 +1,8 @@
 package com.njoytrip.domain.attraction;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
@@ -19,6 +22,10 @@ public record OperatingInfo(
 ) {
 	public OperatingInfo(String phoneNumber, String operatingHours, String closedDays, Boolean parkingAvailable) {
 		this(phoneNumber, operatingHours, closedDays, parkingAvailable, null, null, null, null, null, null, null);
+	}
+
+	public static VisitAvailability verifyVisit(OperatingInfo info, LocalDate date, LocalTime start, LocalTime end) {
+		return OperatingHours.verify(info, date, start, end);
 	}
 
 	public OperatingInfo fillMissing(OperatingInfo other) {

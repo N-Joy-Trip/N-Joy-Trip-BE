@@ -3,7 +3,6 @@ package com.njoytrip.application.chat;
 import java.util.EnumSet;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,8 +13,8 @@ import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.application.trip.TripErrorCode;
 import com.njoytrip.application.trip.required.TripRepository;
 import com.njoytrip.domain.chat.ChatMessage;
-import com.njoytrip.domain.chat.ChatRoom;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
+import com.njoytrip.domain.chat.ChatRoom;
 import com.njoytrip.domain.trip.Trip;
 
 import lombok.RequiredArgsConstructor;
@@ -28,7 +27,6 @@ public class ChatModifyService implements ChatSender {
 	private final ChatRoomRepository rooms;
 	private final ChatMessageRepository messages;
 	private final TripRepository trips;
-	private final ApplicationEventPublisher events;
 
 	@Value("${chat.enabled:false}")
 	private boolean enabled;
@@ -48,8 +46,7 @@ public class ChatModifyService implements ChatSender {
 			EnumSet.of(ChatMessageStatus.PENDING, ChatMessageStatus.PROCESSING))) {
 			throw new BusinessException(ChatErrorCode.MESSAGE_IN_PROGRESS);
 		}
-		ChatMessage message = messages.save(ChatMessage.create(room, question));
-		events.publishEvent(new ChatMessageQueued(message.getId(), message.getRoomId()));
-		return message;
+		return messages.save(ChatMessage.create(room, question));
 	}
+
 }

@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -23,7 +22,6 @@ import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +35,6 @@ public class ChatWorker {
 	private static final int LEASE_SECONDS = 120;
 	private static final int HISTORY_SIZE = 5;
 	private static final int EXPIRED_BATCH_SIZE = 100;
-	private static final int SQS_RECOVERY_GRACE_SECONDS = 30;
 
 	private final ChatMessageWorkRepository work;
 	private final ChatBot bot;
@@ -49,11 +46,6 @@ public class ChatWorker {
 	private final AtomicBoolean refillPending = new AtomicBoolean();
 	private final Timer queueWait;
 	private final Timer firstChunk;
-	private final Counter sqsStarts;
-	private final Counter databaseStarts;
-
-	@Value("${chat.sqs.enabled:false}")
-	private boolean sqsEnabled;
 
 	public ChatWorker(ChatMessageWorkRepository work, ChatBot bot, ApplicationEventPublisher events,
 		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
@@ -65,8 +57,6 @@ public class ChatWorker {
 		this.answers = answers;
 		this.dispatcher = dispatcher;
 		this.concurrency = concurrency;
-		this.sqsStarts = meterRegistry.counter("chat.worker.started", "source", "sqs");
-		this.databaseStarts = meterRegistry.counter("chat.worker.started", "source", "database");
 		this.queueWait = Timer.builder("chat.worker.queue.wait")
 			.description("Time from chat message acceptance to the first worker attempt")
 			.publishPercentileHistogram()
@@ -91,54 +81,34 @@ public class ChatWorker {
 
 	// The scheduled poll and completion callbacks use the same single-threaded dispatcher.
 	private void dispatchDueMessages() {
-		int available = availableSlots();
+		int available = concurrency - inFlight.size();
 		if (available == 0) {
 			return;
 		}
-		int recoveryGrace = sqsEnabled ? SQS_RECOVERY_GRACE_SECONDS : 0;
-		for (long id : work.findDue(MAX_ATTEMPTS, -recoveryGrace, PageRequest.of(0, concurrency))) {
-			if (submit(id, null) && --available == 0) {
+		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, concurrency))) {
+			if (!inFlight.add(id)) {
+				continue;
+			}
+			try {
+				answers.execute(() -> answer(id));
+			} catch (TaskRejectedException exception) {
+				inFlight.remove(id);
+				log.warn("Chat answer task could not be scheduled: messageId={}", id, exception);
+				return;
+			}
+			if (--available == 0) {
 				return;
 			}
 		}
 	}
 
-	public int availableSlots() {
-		return concurrency - inFlight.size();
-	}
-
-	public void submitQueued(long id, Runnable acknowledge) {
-		dispatcher.execute(() -> {
-			if (availableSlots() > 0) {
-				submit(id, acknowledge);
-			}
-		});
-	}
-
-	private boolean submit(long id, @Nullable Runnable acknowledge) {
-		if (!inFlight.add(id)) {
-			return false;
-		}
-		try {
-			answers.execute(() -> answer(id, acknowledge));
-			return true;
-		} catch (TaskRejectedException exception) {
-			inFlight.remove(id);
-			log.warn("Chat answer task could not be scheduled: messageId={}", id, exception);
-			return false;
-		}
-	}
-
-	private void answer(long id, @Nullable Runnable acknowledge) {
+	private void answer(long id) {
 		boolean processed = false;
 		try {
-			processed = process(id, acknowledge != null ? sqsStarts : databaseStarts);
-			if (acknowledge != null) {
-				acknowledge.run();
-			}
+			processed = process(id);
 		} finally {
 			inFlight.remove(id);
-			if (processed && !sqsEnabled) {
+			if (processed) {
 				requestRefill();
 			}
 		}
@@ -159,7 +129,7 @@ public class ChatWorker {
 		}
 	}
 
-	private boolean process(long id, Counter dispatchCounter) {
+	private boolean process(long id) {
 		long startedNanos = System.nanoTime();
 		LocalDateTime startedAt = LocalDateTime.now();
 		int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
@@ -170,7 +140,6 @@ public class ChatWorker {
 		if (message.isEmpty()) {
 			return false;
 		}
-		dispatchCounter.increment();
 		if (attempt == 1) {
 			queueWait.record(Duration.between(message.get().getCreatedAt(), startedAt));
 		}

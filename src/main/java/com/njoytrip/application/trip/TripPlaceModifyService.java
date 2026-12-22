@@ -8,6 +8,7 @@ import com.njoytrip.application.trip.required.TripRepository;
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.trip.Trip;
 import com.njoytrip.domain.trip.TripPlace;
+import com.njoytrip.domain.trip.TripProposalPlace.Visit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +17,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -28,14 +31,10 @@ public class TripPlaceModifyService {
     public TripPlace addPlace(Long planId, Long memberId, Long attractionId) {
         Trip trip = lockOwnedTrip(planId, memberId);
         Attraction attraction = attractionFinder.findById(attractionId);
-        if (!attraction.getType().isSupported()) {
-            throw new BusinessException(AttractionErrorCode.ATTRACTION_TYPE_UNSUPPORTED);
-        }
         int nextOrder = tripPlaceRepository
                 .findMaxVisitOrderByTripIdAndVisitDateIsNull(planId) + 1;
 
-        TripPlace tripPlace = TripPlace.create(trip, attraction, nextOrder);
-        TripPlace saved = tripPlaceRepository.save(tripPlace);
+        TripPlace saved = createPlace(trip, attraction, nextOrder);
         trip.increaseRevision();
         return saved;
     }
@@ -91,6 +90,33 @@ public class TripPlaceModifyService {
         lockOwnedTrip(planId, memberId);
         TripPlace place = findPlace(planId, placeId);
         place.deleteMemo();
+    }
+
+    void applyProposal(Trip trip, List<Visit> proposed) {
+        var current = tripPlaceRepository.findAllByTrip_Id(trip.getId()).stream()
+                .collect(Collectors.toMap(TripPlace::getId, Function.identity()));
+
+        for (Visit visit : proposed) {
+            TripPlace place;
+            if (visit.sourcePlaceId() == null) {
+                place = createPlace(trip, attractionFinder.findById(visit.attractionId()), visit.visitOrder());
+            } else {
+                place = current.remove(visit.sourcePlaceId());
+                if (place == null || !Objects.equals(place.getAttraction().getId(), visit.attractionId())) {
+                    throw new BusinessException(TripErrorCode.TRIP_PROPOSAL_STALE);
+                }
+            }
+            place.move(visit.visitDate(), visit.visitOrder());
+        }
+        current.values().forEach(tripPlaceRepository::delete);
+        trip.increaseRevision();
+    }
+
+    private TripPlace createPlace(Trip trip, Attraction attraction, int order) {
+        if (!attraction.getType().isSupported()) {
+            throw new BusinessException(AttractionErrorCode.ATTRACTION_TYPE_UNSUPPORTED);
+        }
+        return tripPlaceRepository.save(TripPlace.create(trip, attraction, order));
     }
 
     private Trip lockOwnedTrip(Long planId, Long memberId) {

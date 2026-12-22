@@ -35,13 +35,13 @@ public record InterpretedQuestion(ChatIntent intent, String searchQuery, String 
 		if (needsClarification != (clarificationQuestion != null && !clarificationQuestion.isBlank())) {
 			throw new IllegalArgumentException("추가 질문 여부와 내용이 일치하지 않습니다.");
 		}
-		if (!needsClarification && intent != ChatIntent.OTHER && (searchQuery == null || searchQuery.isBlank())) {
+		if (!needsClarification && intent != ChatIntent.OTHER && intent != ChatIntent.OFF_TOPIC && (searchQuery == null || searchQuery.isBlank())) {
 			throw new IllegalArgumentException("검색 문장이 필요합니다.");
 		}
 	}
 
 	public Optional<Criteria> toCriteria(int limit) {
-		if (needsClarification || intent == ChatIntent.OTHER) {
+		if (needsClarification || intent == ChatIntent.OTHER || intent == ChatIntent.OFF_TOPIC) {
 			return Optional.empty();
 		}
 		Ranking searchRanking = intent == ChatIntent.PLACE_INFO

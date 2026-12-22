@@ -21,6 +21,7 @@ import com.njoytrip.application.chat.required.ChatSummarizer;
 import com.njoytrip.application.chat.required.ChatSummaryRepository;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.ChatRoom;
+import com.njoytrip.domain.chat.ChatSummary;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.trip.Trip;
 
@@ -91,6 +92,23 @@ class ChatSummaryServiceTest {
 		complete(next);
 		finished(next);
 		assertThat(summaries.findById(room.getId()).orElseThrow().getSummary()).isEqualTo("부모님 동행");
+	}
+
+	@Test
+	void retainsHistoryUntilAValidFiveThousandCharacterSummaryIsAvailable() {
+		var room = room();
+		String limit = "가".repeat(ChatSummary.MAX_LENGTH);
+		given(summarizer.summarize(eq(null), anyList())).willReturn(limit + "나", limit);
+		for (int i = 1; i <= 10; i++) {
+			finished(completed(room, i));
+		}
+		assertThat(summaries.findById(room.getId())).isEmpty();
+
+		finished(completed(room, 11));
+
+		var context = contexts.findContext(message(room, 12).getId());
+		assertThat(context.summary()).isEqualTo(limit);
+		assertThat(context.history()).hasSize(6);
 	}
 
 	@Test

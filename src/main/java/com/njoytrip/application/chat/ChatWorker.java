@@ -2,7 +2,9 @@ package com.njoytrip.application.chat;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.concurrent.Semaphore;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,17 +38,22 @@ public class ChatWorker {
 	private final ChatBot bot;
 	private final ApplicationEventPublisher events;
 	private final TaskExecutor answers;
-	private final Semaphore slots;
+	private final TaskExecutor dispatcher;
+	private final int concurrency;
+	private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
+	private final AtomicBoolean refillPending = new AtomicBoolean();
 	private final Timer queueWait;
 
 	public ChatWorker(ChatMessageWorkRepository work, ChatBot bot, ApplicationEventPublisher events,
-		@Qualifier("chatAnswerExecutor") TaskExecutor answers, MeterRegistry meterRegistry,
+		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
+		MeterRegistry meterRegistry,
 		@Value("${chat.worker-concurrency:8}") int concurrency) {
 		this.work = work;
 		this.bot = bot;
 		this.events = events;
 		this.answers = answers;
-		this.slots = new Semaphore(concurrency);
+		this.dispatcher = dispatcher;
+		this.concurrency = concurrency;
 		this.queueWait = Timer.builder("chat.worker.queue.wait")
 			.description("Time from chat message acceptance to the first worker attempt")
 			.publishPercentileHistogram()
@@ -57,38 +64,74 @@ public class ChatWorker {
 		scheduler = "chatScheduler")
 	void processDueMessages() {
 		work.failExpired(MAX_ATTEMPTS);
-		int available = slots.availablePermits();
+		dispatchDueMessages();
+	}
+
+	// The scheduled poll and completion callbacks use the same single-threaded dispatcher.
+	private void dispatchDueMessages() {
+		int available = concurrency - inFlight.size();
 		if (available == 0) {
 			return;
 		}
-		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, available))) {
-			slots.acquireUninterruptibly();
+		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, concurrency))) {
+			if (!inFlight.add(id)) {
+				continue;
+			}
 			try {
-				answers.execute(() -> {
-					try {
-						process(id);
-					} finally {
-						slots.release();
-					}
-				});
+				answers.execute(() -> answer(id));
 			} catch (TaskRejectedException exception) {
-				slots.release();
+				inFlight.remove(id);
 				log.warn("Chat answer task could not be scheduled: messageId={}", id, exception);
+				return;
+			}
+			if (--available == 0) {
+				return;
 			}
 		}
 	}
 
-	private void process(long id) {
+	private void answer(long id) {
+		boolean processed = false;
+		try {
+			processed = process(id);
+		} finally {
+			inFlight.remove(id);
+			if (processed) {
+				requestRefill();
+			}
+		}
+	}
+
+	private void requestRefill() {
+		if (!refillPending.compareAndSet(false, true)) {
+			return;
+		}
+		try {
+			dispatcher.execute(() -> {
+				refillPending.set(false);
+				dispatchDueMessages();
+			});
+		} catch (TaskRejectedException exception) {
+			refillPending.set(false);
+			log.debug("Chat dispatcher rejected the refill request", exception);
+		}
+	}
+
+	private boolean process(long id) {
 		LocalDateTime startedAt = LocalDateTime.now();
 		int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
-		if (attempt > 0) {
-			work.findById(id).ifPresent(message -> {
-				if (attempt == 1) {
-					queueWait.record(Duration.between(message.getCreatedAt(), startedAt));
-				}
-				process(message, attempt);
-			});
+		if (attempt == 0) {
+			return false;
 		}
+		var message = work.findById(id);
+		if (message.isEmpty()) {
+			return false;
+		}
+		if (attempt == 1) {
+			queueWait.record(Duration.between(message.get().getCreatedAt(), startedAt));
+		}
+		process(message.get(), attempt);
+		return true;
 	}
 
 	private void process(ChatMessage message, int attempt) {

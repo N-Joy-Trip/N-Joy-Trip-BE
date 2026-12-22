@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
 import java.time.LocalDate;
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.provider.AttractionVisitValidator;
 import com.njoytrip.application.chat.required.TripProposalGenerator;
 import com.njoytrip.application.chat.required.TripProposalGenerator.SuggestedVisit;
@@ -86,6 +89,54 @@ class ChatTripProposalTest {
 		assertThat(unknown.message()).contains("운영정보");
 		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.CLOSED_DAY);
 		assertThat(proposals.propose(context, question).orElseThrow().draft()).isNull();
+	}
+
+	@Test
+	void resolvesEachPreviouslyRecommendedPlaceAndProducesAnApprovableDraft() {
+		var exact = namedQuestion();
+		var station = place(21L, "동방역");
+		var park = place(22L, "물너울공원");
+		var other = place(23L, "동방역 카페");
+		given(candidates.findCandidates(new Criteria("동방역", "경주", null, 6, false, Ranking.PLACE_NAME)))
+			.willReturn(List.of(other, station));
+		given(candidates.findCandidates(new Criteria("물너울공원", "경주", null, 6, false, Ranking.PLACE_NAME)))
+			.willReturn(List.of(park));
+		given(availability.validate(eq(21L), any(), any(), any())).willReturn(VisitAvailability.AVAILABLE);
+		given(availability.validate(eq(22L), any(), any(), any())).willReturn(VisitAvailability.AVAILABLE);
+		var existing = new SuggestedVisit(20L, 2, DAY, null, null, 1, "기존 일정 유지", false);
+		given(generator.generate(context, exact, List.of(station, park)))
+			.willReturn(List.of(existing, visit(21, DAY, 10, 11, 2, false), visit(22, DAY, 11, 12, 3, false)));
+
+		var draft = proposals.propose(context, exact).orElseThrow().draft();
+
+		assertThat(draft.after()).extracting(visit -> visit.name()).containsExactly("궁", "동방역", "물너울공원");
+		assertThat(draft.after().getFirst().sourcePlaceId()).isEqualTo(20L);
+	}
+
+	@Test
+	void asksForTheExactPlaceRatherThanSubstitutingAnotherCandidate() {
+		var exact = namedQuestion();
+		var other = place(23L, "동방역 카페");
+		given(candidates.findCandidates(new Criteria("동방역", "경주", null, 6, false, Ranking.PLACE_NAME)))
+			.willReturn(List.of(other));
+
+		var result = proposals.propose(context, exact).orElseThrow();
+
+		assertThat(result.message()).contains("동방역").contains("정식 장소명");
+		assertThat(result.draft()).isNull();
+		then(generator).shouldHaveNoInteractions();
+	}
+
+	private InterpretedQuestion namedQuestion() {
+		return new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, "경주", null, null, false,
+			List.of(), List.of(), false, null, Ranking.PLACE_NAME, List.of("동방역", "물너울공원"));
+	}
+
+	private Attraction place(long id, String name) {
+		var place = mock(Attraction.class);
+		given(place.getId()).willReturn(id);
+		given(place.getName()).willReturn(name);
+		return place;
 	}
 
 	private void suggest(SuggestedVisit... visits) {

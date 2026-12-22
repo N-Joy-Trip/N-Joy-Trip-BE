@@ -44,7 +44,8 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		   새 장소 후보가 필요하면 searchQuery에 특징을 적고, 여러 유형이 필요한 일정은 type을 null로 둔다.
 		   placeNames는 기존 추천·명시한 장소를 일정에 추가할 때만 사용한다. 나머지 의도에는 빈 배열이다.
 		   검색어에서 추천·추가 등의 지시어와 region으로 전달할 지역명을 뺀다.
-		   region은 명시되거나 확정된 지역, type은 사용자가 지정한 유형, parkingRequired는 주차 필수일 때만 true다.
+		   region은 명시되거나 확정된 지역이다. 모든 검색 후보가 한 유형이어야 할 때만 type을 설정한다.
+		   일정에서 숙소는 여러 구성 요소 중 하나다. 주차가 필수인 경우에만 parkingRequired를 true로 둔다.
 		   조건은 constraints, 선택적 선호는 preferences, 일차는 1부터 시작하는 targetDay로 기록한다.
 		   장소명 중심 PLACE_NAME, 이름과 조건을 함께 찾으면 BALANCED, 분위기·경험 중심 SEMANTIC을 사용한다.
 		   OTHER, OFF_TOPIC, 확인 질문에는 searchQuery와 ranking이 없다. 빈 조건은 빈 배열이다.
@@ -68,6 +69,12 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		{"intent":"MODIFY_ITINERARY","searchQuery":null,"region":"경주","type":null,
 		 "targetDay":null,"parkingRequired":false,"constraints":[],"preferences":[],
 		 "needsClarification":false,"clarificationQuestion":null,"ranking":"PLACE_NAME","placeNames":["동방역","물너울공원"]}
+
+		[예시 4: 숙소를 함께 고려하는 새 일정]
+		질문: "경주에서 조용한 숙소도 포함해서 이틀 여행 일정 추천해줘"
+		{"intent":"CREATE_ITINERARY","searchQuery":"한적한 산책 명소와 숙소","region":"경주","type":null,
+		 "targetDay":null,"parkingRequired":false,"constraints":["숙소 포함"],"preferences":["조용한 숙소"],
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[]}
 		""";
 
 	private static final Map<String, Object> FORMAT = Map.of("response_format", responseFormat());

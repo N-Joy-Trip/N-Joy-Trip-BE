@@ -47,6 +47,9 @@ public class TripProposal extends AbstractEntity {
 
 	private Long appliedRevision;
 
+	@Column(columnDefinition = "TEXT")
+	private String operatingInfoWarning;
+
 	@OneToMany(mappedBy = "proposal", cascade = CascadeType.PERSIST)
 	private List<TripProposalPlace> places = new ArrayList<>();
 
@@ -60,12 +63,13 @@ public class TripProposal extends AbstractEntity {
 		return proposal;
 	}
 
-	public void apply(LocalDateTime time, long revision) {
+	public void apply(LocalDateTime time, long revision, String warning) {
 		if (status != Status.PENDING_APPROVAL) {
 			throw new IllegalStateException("대기 중인 일정 제안만 반영할 수 있습니다.");
 		}
 		appliedAt = time;
 		appliedRevision = revision;
+		operatingInfoWarning = warning;
 		status = Status.APPLIED;
 	}
 

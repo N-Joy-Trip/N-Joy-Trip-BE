@@ -4,8 +4,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatOptions;
 
@@ -26,6 +29,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 
+	private static final Logger RESPONSE_LOG = LoggerFactory.getLogger("chat.interpretation.response");
+
 	private static final Pattern RELATIVE_LOCATION = Pattern.compile("^(?:거기|그곳|여기|이곳|그\\s*장소)\\s*(?:근처|주변|인근)");
 
 	private static final String INSTRUCTIONS = """
@@ -36,10 +41,15 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		   최신 사용자 변경을 따르고, 확정된 일정은 trip만 기준으로 삼는다. 방문 순서로 시간을 추정하지 않는다.
 		2. 의도: 여행과 무관하면 OFF_TOPIC으로 분류한다. 특정 장소 정보 PLACE_INFO, 장소 추천 RECOMMENDATION, 새 일정 CREATE_ITINERARY,
 		   일정 변경·장소 추가 MODIFY_ITINERARY, 과거 답변 조회·날씨·기타 OTHER를 고른다.
-		   "여행 일정 추천"이나 숙소를 포함한 일정 요청은 CREATE_ITINERARY다. 장소 자체만 추천하면 RECOMMENDATION이다.
+		   사용자에게 필요한 결과로 분류한다. 후보나 아이디어 문의는 일차가 여러 개여도 RECOMMENDATION이다.
+		   순서가 있는 새 계획을 만들어 달라는 요청은 CREATE_ITINERARY다.
+		   현재 계획에 실제 변경이나 추가를 원할 때만 MODIFY_ITINERARY다.
+		   두 장소 사이 식당 문의의 두 장소는 검색 기준이다. 일정에 추가할 placeNames에 넣지 않는다.
+		   3~5일차에 뭐 하면 좋겠냐는 질문은 활동 추천이며 RECOMMENDATION이다.
 		   필요한 대상이 맥락에도 없을 때만 확인 질문을 한다.
 		3. 검색: 판단 결과를 내부에서 검토하고 지정 JSON만 출력한다. 상세 정보는 장소명만 검색한다.
-		   기존 일정에 앞서 추천한 장소를 추가할 때 placeNames에 지칭한 장소명을 각각 적는다.
+		   사용자가 정식 이름을 직접 적거나 앞서 추천받은 장소를 실제 일정에 넣어 달라고 하면 반드시 placeNames에 각각 기록한다.
+		   예를 들어 "카페 접속을 둘째 날에 추가해줘"는 MODIFY_ITINERARY이며 placeNames는 ["카페 접속"]이다.
 		   "추천한 곳을 추가"처럼 특정 그룹을 가리키면 그룹의 장소명을 모두 적고, 이름만 찾으면 searchQuery는 null이다.
 		   새 장소 후보가 필요하면 searchQuery에 특징을 적고, 여러 유형이 필요한 일정은 type을 null로 둔다.
 		   placeNames는 기존 추천·명시한 장소를 일정에 추가할 때만 사용한다. 나머지 의도에는 빈 배열이다.
@@ -96,7 +106,16 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 	@Override
 	public InterpretedQuestion interpret(ChatContext context) {
 		try {
-			var payload = responseMapper.readTree(requestInterpretation(context));
+			long started = System.nanoTime();
+			RESPONSE_LOG.debug("LLM 1 request messageId={}", context.messageId());
+			String response = requestInterpretation(context);
+			if (RESPONSE_LOG.isDebugEnabled()) {
+				String preview = response == null ? null : response.substring(0, Math.min(response.length(), 4000))
+					.replace("\r", "\\r").replace("\n", "\\n");
+				RESPONSE_LOG.debug("LLM 1 response messageId={} elapsedMs={} body={}", context.messageId(),
+					TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), preview);
+			}
+			var payload = responseMapper.readTree(response);
 			// 일정 변경 대상이 해석되지 않으면 사용자에게 장소를 확인한다.
 			if (payload instanceof ObjectNode fields && "MODIFY_ITINERARY".equals(fields.path("intent").asString(""))
 				&& fields.path("needsClarification").isBoolean() && !fields.path("needsClarification").asBoolean()

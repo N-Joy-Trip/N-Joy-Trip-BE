@@ -30,7 +30,9 @@ public record InterpretedQuestion(ChatIntent intent, String searchQuery, String 
 		Objects.requireNonNull(intent);
 		constraints = List.copyOf(constraints);
 		preferences = List.copyOf(preferences);
-		placeNames = placeNames.stream().map(String::strip).filter(name -> !name.isBlank()).distinct().limit(8).toList();
+		placeNames = intent == ChatIntent.MODIFY_ITINERARY || intent == ChatIntent.CREATE_ITINERARY
+			? placeNames.stream().map(String::strip).filter(name -> !name.isBlank()).distinct().limit(8).toList()
+			: List.of();
 		if (intent == ChatIntent.PLACE_INFO) {
 			type = null;
 		}

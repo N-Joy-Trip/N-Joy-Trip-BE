@@ -35,20 +35,23 @@ public class TripPlaceModifyService {
                 .findMaxVisitOrderByTripIdAndVisitDateIsNull(planId) + 1;
 
         TripPlace tripPlace = TripPlace.create(trip, attraction, nextOrder);
-        return tripPlaceRepository.save(tripPlace);
+        TripPlace saved = tripPlaceRepository.save(tripPlace);
+        trip.increaseRevision();
+        return saved;
     }
 
     public void deletePlace(Long planId, Long memberId, Long placeId) {
-        lockOwnedTrip(planId, memberId);
+        Trip trip = lockOwnedTrip(planId, memberId);
         TripPlace place = findPlace(planId, placeId);
         List<TripPlace> group = loadGroup(planId, place.getVisitDate());
         group.remove(place);
         tripPlaceRepository.delete(place);
         renumber(group, place.getVisitDate());
+        trip.increaseRevision();
     }
 
     public void movePlace(Long planId, Long memberId, Long placeId, LocalDate visitDate, Long beforePlaceId) {
-        lockOwnedTrip(planId, memberId);
+        Trip trip = lockOwnedTrip(planId, memberId);
         TripPlace place = findPlace(planId, placeId);
         LocalDate originalDate = place.getVisitDate();
         List<TripPlace> source = loadGroup(planId, originalDate);
@@ -63,9 +66,12 @@ public class TripPlaceModifyService {
             }
         }
         target.add(position, place);
-        renumber(target, visitDate);
+        boolean changed = renumber(target, visitDate);
         if (!sameGroup) {
             renumber(source, originalDate);
+        }
+        if (changed) {
+            trip.increaseRevision();
         }
     }
 
@@ -101,9 +107,16 @@ public class TripPlaceModifyService {
         return new ArrayList<>(tripPlaceRepository.findAllByTripIdAndVisitDateOrderByVisitOrderAsc(planId, date));
     }
 
-    private void renumber(List<TripPlace> group, LocalDate date) {
+    private boolean renumber(List<TripPlace> group, LocalDate date) {
+        boolean changed = false;
         for (int i = 0; i < group.size(); i++) {
-            group.get(i).move(date, i + 1);
+            TripPlace place = group.get(i);
+            int order = i + 1;
+            if (!Objects.equals(place.getVisitDate(), date) || place.getVisitOrder() != order) {
+                place.move(date, order);
+                changed = true;
+            }
         }
+        return changed;
     }
 }

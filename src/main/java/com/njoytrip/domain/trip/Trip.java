@@ -29,6 +29,13 @@ public class Trip extends BaseEntity {
     @Column(name = "end_date")
     private LocalDate endDate;
 
+    @Column(nullable = false)
+    private long revision;
+
+    public void increaseRevision() {
+        revision++;
+    }
+
     public static Trip create(Long memberId, String title, LocalDate startDate, LocalDate endDate) {
 
 

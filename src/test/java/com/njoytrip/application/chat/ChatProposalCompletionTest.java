@@ -47,7 +47,7 @@ class ChatProposalCompletionTest {
 	@Test
 	void storesPreviewAndLinksMessageWithoutChangingTrip() {
 		var fixture = fixture();
-		int attempt = messages.claim(fixture.messageId(), 120, 3);
+		int attempt = claimDueMessage(fixture.messageId());
 		var event = completion.complete(contexts.findContext(fixture.messageId()), attempt, fixture.draft()).orElseThrow();
 
 		assertThat(messages.findById(fixture.messageId()).orElseThrow().getProposalId()).isEqualTo(event.proposalId());
@@ -69,7 +69,7 @@ class ChatProposalCompletionTest {
 	@Test
 	void dropsProposalWhenTripChangesDuringGeneration() {
 		var fixture = fixture();
-		int attempt = messages.claim(fixture.messageId(), 120, 3);
+		int attempt = claimDueMessage(fixture.messageId());
 		var context = contexts.findContext(fixture.messageId());
 		jdbc.sql("update trip set revision=revision+1 where id=?").param(fixture.planId()).update();
 
@@ -77,6 +77,14 @@ class ChatProposalCompletionTest {
 
 		assertThat(event.proposalId()).isNull();
 		assertThat(event.answer()).contains("일정이 바뀌었어요");
+	}
+
+	private int claimDueMessage(long messageId) {
+		jdbc.sql("update chat_message set next_dispatch_at=timestampadd(second, -1, current_timestamp) where id=?")
+			.param(messageId).update();
+		int attempt = messages.claim(messageId, 120, 3);
+		assertThat(attempt).isOne();
+		return attempt;
 	}
 
 	private Fixture fixture() {

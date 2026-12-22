@@ -36,6 +36,7 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+        hikaricp.connections.acquire: true
 
 monitoring:
   prometheus-source: ${PROMETHEUS_SOURCE:172.31.5.101/32}

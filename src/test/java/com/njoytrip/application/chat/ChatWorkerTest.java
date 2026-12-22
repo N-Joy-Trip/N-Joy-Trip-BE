@@ -41,6 +41,8 @@ import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.member.MemberFixture;
 import com.njoytrip.domain.trip.Trip;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:chat-worker;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @Import(NJoyTripTestConfiguration.class)
 class ChatWorkerTest {
@@ -54,6 +56,8 @@ class ChatWorkerTest {
 	@Autowired TripRepository trips;
 	@Autowired JdbcClient jdbc;
 	@Autowired ApplicationEventPublisher events;
+
+	private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
 	private long messageId;
 	private ChatRoom room;
@@ -69,7 +73,8 @@ class ChatWorkerTest {
 
 	@Test
 	void savesMockAnswerOnce() {
-		var worker = new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events, new SyncTaskExecutor(), 1);
+		var worker = new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events,
+			new SyncTaskExecutor(), meterRegistry, 1);
 
 		worker.processDueMessages();
 		worker.processDueMessages();
@@ -78,6 +83,7 @@ class ChatWorkerTest {
 		assertThat(message.getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 		assertThat(message.getAnswer()).isEqualTo("가까운 관광지끼리 묶고, 운영시간과 이동 시간을 확인해 일정을 짜 보세요.");
 		assertThat(message.getAttemptCount()).isEqualTo(1);
+		assertThat(meterRegistry.get("chat.worker.queue.wait").timer().count()).isEqualTo(1);
 	}
 
 	@Test
@@ -85,7 +91,7 @@ class ChatWorkerTest {
 		ChatBot bot = mock(ChatBot.class);
 		willThrow(new IllegalStateException("answer generation failed"))
 			.given(bot).streamAnswer(eq(QUESTION), eq(List.of()), any());
-		var worker = new ChatWorker(work, bot, events, new SyncTaskExecutor(), 1);
+		var worker = new ChatWorker(work, bot, events, new SyncTaskExecutor(), meterRegistry, 1);
 
 		var firstAttemptStartedAt = LocalDateTime.now();
 		worker.processDueMessages();
@@ -107,6 +113,7 @@ class ChatWorkerTest {
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAttemptCount()).isEqualTo(3);
 		then(bot).should(times(3)).streamAnswer(eq(QUESTION), eq(List.of()), any());
+		assertThat(meterRegistry.get("chat.worker.queue.wait").timer().count()).isEqualTo(1);
 	}
 
 	@Test
@@ -142,7 +149,8 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events, new SyncTaskExecutor(), 1).processDueMessages();
+		new ChatWorker(work, new MockTravelChatBot(Duration.ZERO), events,
+			new SyncTaskExecutor(), meterRegistry, 1).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
 		assertThat(message().getAnswer()).isNull();
@@ -175,7 +183,7 @@ class ChatWorkerTest {
 		};
 
 		try (var executor = Executors.newFixedThreadPool(2)) {
-			var worker = new ChatWorker(work, bot, events, executor::execute, 2);
+			var worker = new ChatWorker(work, bot, events, executor::execute, meterRegistry, 2);
 			worker.processDueMessages();
 			try {
 				assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
@@ -190,7 +198,7 @@ class ChatWorkerTest {
 		assertThat(work.findById(otherId).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 
 		var nextWorker = new ChatWorker(work, (question, history, onChunk) -> onChunk.accept(question),
-			events, new SyncTaskExecutor(), 1);
+			events, new SyncTaskExecutor(), meterRegistry, 1);
 		nextWorker.processDueMessages();
 		assertThat(work.findById(nextInRoom).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 	}

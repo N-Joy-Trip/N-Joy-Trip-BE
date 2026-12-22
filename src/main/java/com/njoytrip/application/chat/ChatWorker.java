@@ -1,5 +1,7 @@
 package com.njoytrip.application.chat;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.concurrent.Semaphore;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -17,6 +19,8 @@ import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -33,14 +37,20 @@ public class ChatWorker {
 	private final ApplicationEventPublisher events;
 	private final TaskExecutor answers;
 	private final Semaphore slots;
+	private final Timer queueWait;
 
 	public ChatWorker(ChatMessageWorkRepository work, ChatBot bot, ApplicationEventPublisher events,
-		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Value("${chat.worker-concurrency:8}") int concurrency) {
+		@Qualifier("chatAnswerExecutor") TaskExecutor answers, MeterRegistry meterRegistry,
+		@Value("${chat.worker-concurrency:8}") int concurrency) {
 		this.work = work;
 		this.bot = bot;
 		this.events = events;
 		this.answers = answers;
 		this.slots = new Semaphore(concurrency);
+		this.queueWait = Timer.builder("chat.worker.queue.wait")
+			.description("Time from chat message acceptance to the first worker attempt")
+			.publishPercentileHistogram()
+			.register(meterRegistry);
 	}
 
 	@Scheduled(fixedDelayString = "${chat.poll-interval}", initialDelayString = "${chat.poll-interval}",
@@ -69,9 +79,15 @@ public class ChatWorker {
 	}
 
 	private void process(long id) {
+		LocalDateTime startedAt = LocalDateTime.now();
 		int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
 		if (attempt > 0) {
-			work.findById(id).ifPresent(message -> process(message, attempt));
+			work.findById(id).ifPresent(message -> {
+				if (attempt == 1) {
+					queueWait.record(Duration.between(message.getCreatedAt(), startedAt));
+				}
+				process(message, attempt);
+			});
 		}
 	}
 

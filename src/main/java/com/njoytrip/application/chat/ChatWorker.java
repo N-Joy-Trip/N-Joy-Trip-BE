@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -44,6 +45,7 @@ public class ChatWorker {
 	private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 	private final AtomicBoolean refillPending = new AtomicBoolean();
 	private final Timer queueWait;
+	private final Timer firstChunk;
 
 	public ChatWorker(ChatMessageWorkRepository work, ChatBot bot, ApplicationEventPublisher events,
 		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
@@ -58,6 +60,12 @@ public class ChatWorker {
 		this.queueWait = Timer.builder("chat.worker.queue.wait")
 			.description("Time from chat message acceptance to the first worker attempt")
 			.publishPercentileHistogram()
+			.register(meterRegistry);
+		this.firstChunk = Timer.builder("chat.worker.first.chunk")
+			.description("Time from the first worker attempt through publication of its first answer chunk")
+			.publishPercentileHistogram()
+			.serviceLevelObjectives(Duration.ofSeconds(2), Duration.ofMillis(2025), Duration.ofMillis(2050),
+				Duration.ofMillis(2075), Duration.ofMillis(2100), Duration.ofMillis(2200))
 			.register(meterRegistry);
 	}
 
@@ -122,6 +130,7 @@ public class ChatWorker {
 	}
 
 	private boolean process(long id) {
+		long startedNanos = System.nanoTime();
 		LocalDateTime startedAt = LocalDateTime.now();
 		int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
 		if (attempt == 0) {
@@ -134,19 +143,23 @@ public class ChatWorker {
 		if (attempt == 1) {
 			queueWait.record(Duration.between(message.get().getCreatedAt(), startedAt));
 		}
-		process(message.get(), attempt);
+		process(message.get(), attempt, startedNanos);
 		return true;
 	}
 
-	private void process(ChatMessage message, int attempt) {
+	private void process(ChatMessage message, int attempt, long startedNanos) {
 		long id = message.getId();
 		var answer = new StringBuilder();
 		try {
 			var history = work.findRecentCompleted(message.getRoomId(), id, PageRequest.of(0, HISTORY_SIZE));
 			bot.streamAnswer(message.getQuestion(), history.reversed(), chunk -> {
 				if (!chunk.isEmpty()) {
+					boolean first = answer.isEmpty();
 					answer.append(chunk);
 					events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
+					if (first && attempt == 1) {
+						firstChunk.record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
+					}
 				}
 			});
 		} catch (RuntimeException exception) {

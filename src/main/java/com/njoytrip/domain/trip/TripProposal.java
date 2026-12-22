@@ -1,5 +1,6 @@
 package com.njoytrip.domain.trip;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongFunction;
@@ -42,6 +43,10 @@ public class TripProposal extends AbstractEntity {
 	@Column(nullable = false, length = 20)
 	private Status status;
 
+	private LocalDateTime appliedAt;
+
+	private Long appliedRevision;
+
 	@OneToMany(mappedBy = "proposal", cascade = CascadeType.PERSIST)
 	private List<TripProposalPlace> places = new ArrayList<>();
 
@@ -55,7 +60,16 @@ public class TripProposal extends AbstractEntity {
 		return proposal;
 	}
 
+	public void apply(LocalDateTime time, long revision) {
+		if (status != Status.PENDING_APPROVAL) {
+			throw new IllegalStateException("대기 중인 일정 제안만 반영할 수 있습니다.");
+		}
+		appliedAt = time;
+		appliedRevision = revision;
+		status = Status.APPLIED;
+	}
+
 	public enum Status {
-		PENDING_APPROVAL
+		PENDING_APPROVAL, APPLIED
 	}
 }

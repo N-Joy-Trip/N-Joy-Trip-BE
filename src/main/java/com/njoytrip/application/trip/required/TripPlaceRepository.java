@@ -14,6 +14,8 @@ public interface TripPlaceRepository extends Repository<TripPlace, Long> {
 
     void delete(TripPlace tripPlace);
 
+    List<TripPlace> findAllByTrip_Id(Long planId);
+
     Optional<TripPlace> findByIdAndTripId(Long id, Long tripId);
 
     List<TripPlace> findAllByTripIdAndVisitDateOrderByVisitOrderAsc(Long tripId, LocalDate visitDate);

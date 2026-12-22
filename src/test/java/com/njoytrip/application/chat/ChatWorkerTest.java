@@ -28,6 +28,7 @@ import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.njoytrip.NJoyTripTestConfiguration;
 import com.njoytrip.adapter.integration.chat.MockTravelChatBot;
@@ -262,6 +263,25 @@ class ChatWorkerTest {
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 		assertThat(acknowledgements).containsExactly(messageId);
 		assertThat(meterRegistry.counter("chat.worker.started", "source", "sqs").count()).isEqualTo(1);
+	}
+
+	@Test
+	void sqsRecoverySkipsRecentQuestionsAndDoesNotRefillAfterCompletion() {
+		var refills = new ArrayDeque<Runnable>();
+		var worker = new ChatWorker(work, (question, history, onChunk) -> onChunk.accept(question),
+			events, new SyncTaskExecutor(), refills::add, meterRegistry, 1);
+		ReflectionTestUtils.setField(worker, "sqsEnabled", true);
+
+		worker.processDueMessages();
+
+		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.PENDING);
+
+		jdbc.sql("UPDATE chat_message SET created_at=TIMESTAMPADD(SECOND, -31, CURRENT_TIMESTAMP) WHERE id=?")
+			.param(messageId).update();
+		worker.processDueMessages();
+
+		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
+		assertThat(refills).isEmpty();
 	}
 
 	private ChatMessage message() {

@@ -52,6 +52,24 @@ sequenceDiagram
 
 방문 목록은 관광지와 조인해 방문 ID, 관광지 ID, 이름, 방문일, 방문 순서만 한 번에 조회한다. 날짜와 방문 순서로 정렬하고 날짜 미지정 방문은 마지막에 둔다. 같은 관광지를 재방문하면 방문 ID로 구분한다. 읽기 트랜잭션이 끝난 뒤 워커가 ChatContext를 ChatBot에 전달한다. 누적 요약은 연동 전까지 null이다.
 
+### 질문 해석 (CHAT-06, #74)
+
+`CHAT_INTERPRETATION_ENABLED=true`와 `GMS_KEY`를 설정하면 `ChatQuestionInterpreter` 빈을 사용할 수 있다.
+`SSAFY_CHAT_COMPLETIONS_URL` 기본값은 `https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions`,
+`SSAFY_CHAT_MODEL` 기본값은 `gpt-5.4-mini`다. 키는 로컬 실행 환경에서만 주입한다.
+
+RAG 담당 코드는 워커가 만든 `ChatContext`로 `interpreter.interpret(context)`를 호출한다.
+한 번의 요청에 현재 질문, 최근 대화, 요약, 일정이 외부 모델로 전달된다.
+모델 지시와 사용자 데이터를 분리하고 JSON Schema로 응답 구조를 지정한다.
+`InterpretedQuestion`의 일차는 1부터 시작한다. `constraints`는 필수 제약, `preferences`는 선호 조건이다.
+`toCriteria(limit)`는 검색 문장과 지역·유형, 주차 필수 여부를 전달한다.
+특정 장소 정보는 이름으로 검색하고 모델이 추측한 유형은 적용하지 않는다.
+주차가 필수이면 검색 후보를 MySQL에서 일괄 조회한 뒤 주차 가능이 명시된 곳만 남기고 반환 개수를 제한한다.
+주차가 선호일 때는 필터링하지 않는다. 한식 여부 등 정형화되지 않은 조건은 후속 후보 검증 및 답변 생성에 사용한다.
+추가 질문이 필요하거나 의도가 OTHER이면 검색 조건을 반환하지 않는다.
+외부 호출 실패나 유효하지 않은 응답은 예외로 전달하며, 답변 생성과 SSE 연결은 별도 작업이다.
+기존 MockTravelChatBot은 해석기를 자동 호출하지 않는다.
+
 ## LLM·RAG 확장 설계
 
 **설계안.** 기존 `ChatWorker`가 질문을 확보하고 `ChatMessageStream`이 SSE를 전송하는 구조를 재사용한다. 임베딩 배치, 누적 대화 요약, RAG, 일정 승인 기능은 구현 예정 범위다.

@@ -1,0 +1,41 @@
+package com.njoytrip.application.chat;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
+import com.njoytrip.domain.attraction.enums.AttractionType;
+
+public record InterpretedQuestion(ChatIntent intent, String searchQuery, String region, AttractionType type,
+	Integer targetDay, boolean parkingRequired, List<String> constraints, List<String> preferences,
+	boolean needsClarification, String clarificationQuestion) {
+
+	public InterpretedQuestion {
+		Objects.requireNonNull(intent);
+		constraints = List.copyOf(constraints);
+		preferences = List.copyOf(preferences);
+		if (intent == ChatIntent.PLACE_INFO) {
+			type = null;
+		}
+		if (type != null && !type.isSupported()) {
+			throw new IllegalArgumentException("지원하지 않는 관광지 유형입니다.");
+		}
+		if (targetDay != null && targetDay < 1) {
+			throw new IllegalArgumentException("여행 일차는 1부터 시작합니다.");
+		}
+		if (needsClarification != (clarificationQuestion != null && !clarificationQuestion.isBlank())) {
+			throw new IllegalArgumentException("추가 질문 여부와 내용이 일치하지 않습니다.");
+		}
+		if (!needsClarification && intent != ChatIntent.OTHER && (searchQuery == null || searchQuery.isBlank())) {
+			throw new IllegalArgumentException("검색 문장이 필요합니다.");
+		}
+	}
+
+	public Optional<Criteria> toCriteria(int limit) {
+		if (needsClarification || intent == ChatIntent.OTHER) {
+			return Optional.empty();
+		}
+		return Optional.of(new Criteria(searchQuery, region, type, limit, parkingRequired));
+	}
+}

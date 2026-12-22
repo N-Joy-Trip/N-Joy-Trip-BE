@@ -29,12 +29,20 @@ final class ChatTestServer implements AutoCloseable {
 	}
 
 	ChatClient client(String model) {
-		var endpoint = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + PATH);
+		var endpoint = URI.create(baseUrl() + PATH);
 		return ChatClientFactory.createClient(endpoint, model, "test", jsonMapper);
 	}
 
+	String baseUrl() {
+		return "http://127.0.0.1:" + server.getAddress().getPort();
+	}
+
 	void respond(int status, String body) {
-		server.createContext(PATH, exchange -> {
+		respond(PATH, status, body);
+	}
+
+	void respond(String path, int status, String body) {
+		server.createContext(path, exchange -> {
 			try (exchange) {
 				request = jsonMapper.readTree(exchange.getRequestBody());
 				authorization = exchange.getRequestHeaders().getFirst("Authorization");

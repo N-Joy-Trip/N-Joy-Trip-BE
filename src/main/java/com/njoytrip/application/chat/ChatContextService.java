@@ -40,7 +40,7 @@ public class ChatContextService implements ChatContextFinder {
 			.map(m -> new ChatContext.ConversationTurn(m.getQuestion(), m.getAnswer()))
 			.toList();
 		var schedule = new TripContext(trip.getId(), trip.getTitle(), trip.getStartDate(), trip.getEndDate(),
-			work.findVisits(trip.getId()));
+			work.findVisits(trip.getId()), trip.getRevision());
 		return new ChatContext(messageId, roomId, message.getQuestion(), history,
 			summary.map(ChatSummary::getSummary).orElse(null), schedule);
 	}

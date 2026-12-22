@@ -1,5 +1,7 @@
 package com.njoytrip.application.chat;
 
+import java.util.Optional;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -29,6 +31,9 @@ public class ChatWorker {
 	private final ChatBot bot;
 	private final ApplicationEventPublisher events;
 
+	private final Optional<ChatTripProposal> proposals;
+	private final ChatProposalCompletion proposalCompletion;
+
 	@Scheduled(fixedDelayString = "${chat.poll-interval}", initialDelayString = "${chat.poll-interval}",
 		scheduler = "chatScheduler")
 	void processDueMessages() {
@@ -45,12 +50,16 @@ public class ChatWorker {
 		var answer = new StringBuilder();
 		try {
 			var context = contexts.findContext(id);
-			bot.streamAnswer(context, chunk -> {
-				if (!chunk.isEmpty()) {
-					answer.append(chunk);
-					events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
-				}
-			});
+			var proposal = proposals.flatMap(service -> service.propose(context)).orElse(null);
+			if (proposal != null && proposal.draft() != null) {
+				proposalCompletion.complete(context, attempt, proposal.draft()).ifPresent(events::publishEvent);
+				return;
+			}
+			if (proposal == null) {
+				streamAnswer(id, attempt, context, answer);
+			} else {
+				answer.append(proposal.message());
+			}
 		} catch (RuntimeException exception) {
 			ChatMessageStatus status = attempt == MAX_ATTEMPTS ? ChatMessageStatus.FAILED : ChatMessageStatus.PENDING;
 			if (work.recordFailure(id, attempt, status, attempt) > 0) {
@@ -68,4 +77,13 @@ public class ChatWorker {
 			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer));
 		}
 	}
+	private void streamAnswer(long id, int attempt, ChatContext context, StringBuilder answer) {
+		bot.streamAnswer(context, chunk -> {
+			if (!chunk.isEmpty()) {
+				answer.append(chunk);
+				events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
+			}
+		});
+	}
+
 }

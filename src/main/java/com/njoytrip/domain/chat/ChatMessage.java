@@ -13,6 +13,7 @@ import org.hibernate.type.SqlTypes;
 
 import com.njoytrip.domain.AbstractEntity;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
+import com.njoytrip.domain.trip.TripProposal;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -21,6 +22,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -39,6 +41,10 @@ public class ChatMessage extends AbstractEntity {
 
 	@Column(nullable = false, length = 2000)
 	private String question;
+
+	@OneToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "proposal_id")
+	private TripProposal proposal;
 
 	@Column(columnDefinition = "TEXT")
 	private String answer;
@@ -67,6 +73,10 @@ public class ChatMessage extends AbstractEntity {
 		message.status = ChatMessageStatus.PENDING;
 		message.createdAt = LocalDateTime.now();
 		return message;
+	}
+
+	public Long getProposalId() {
+		return proposal == null ? null : proposal.getId();
 	}
 
 	public long getRoomId() {

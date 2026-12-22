@@ -73,3 +73,4 @@ attraction:
 chat:
   enabled: ${CHAT_ENABLED:false}
   poll-interval: 1s
+  worker-concurrency: ${CHAT_WORKER_CONCURRENCY:8}

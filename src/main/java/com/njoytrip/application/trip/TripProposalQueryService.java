@@ -31,6 +31,7 @@ class TripProposalQueryService implements TripProposalFinder {
 			.map(TripProposalPlace::getVisit).sorted(ORDER).toList();
 		var after = proposal.getPlaces().stream().filter(TripProposalPlace::isProposed)
 			.map(TripProposalPlace::getVisit).sorted(ORDER).toList();
-		return new Preview(proposalId, planId, proposal.getBaseRevision(), proposal.getStatus(), before, after);
+		return new Preview(proposalId, planId, proposal.getBaseRevision(), proposal.getStatus(), before, after,
+			proposal.getOperatingInfoWarning());
 	}
 }

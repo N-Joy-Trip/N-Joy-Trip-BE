@@ -38,6 +38,14 @@ final class OperatingHours {
 		if (date == null || start == null || end == null || !start.isBefore(end)) {
 			return INVALID_TIME;
 		}
+		return verify(info, date, new Window(start.toNanoOfDay(), end.toNanoOfDay()));
+	}
+
+	static VisitAvailability verifyDay(OperatingInfo info, LocalDate date) {
+		return date == null ? INVALID_TIME : verify(info, date, null);
+	}
+
+	private static VisitAvailability verify(OperatingInfo info, LocalDate date, Window visit) {
 		if (info == null) {
 			return NEEDS_CONFIRMATION;
 		}
@@ -51,7 +59,10 @@ final class OperatingHours {
 		}
 
 		var schedule = scheduleFor(normalize(info.operatingHours()), date.getDayOfWeek());
-		return schedule == null ? NEEDS_CONFIRMATION : schedule.verify(new Window(start.toNanoOfDay(), end.toNanoOfDay()));
+		if (schedule == null || schedule.openings().isEmpty()) {
+			return NEEDS_CONFIRMATION;
+		}
+		return visit == null ? AVAILABLE : schedule.verify(visit);
 	}
 
 	private static boolean isYearRound(String period) {
@@ -192,9 +203,6 @@ final class OperatingHours {
 	private record Schedule(List<Window> openings, List<Window> breaks) {
 
 		VisitAvailability verify(Window visit) {
-			if (openings.isEmpty()) {
-				return NEEDS_CONFIRMATION;
-			}
 			if (openings.stream().noneMatch(window -> window.contains(visit))) {
 				return OUTSIDE_OPERATING_HOURS;
 			}

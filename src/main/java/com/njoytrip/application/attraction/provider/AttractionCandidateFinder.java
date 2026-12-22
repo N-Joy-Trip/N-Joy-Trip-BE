@@ -1,6 +1,7 @@
 package com.njoytrip.application.attraction.provider;
 
 import java.util.List;
+import java.util.Objects;
 
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.enums.AttractionType;
@@ -9,10 +10,29 @@ public interface AttractionCandidateFinder {
 
 	List<Attraction> findCandidates(Criteria criteria);
 
-	record Criteria(String query, String region, AttractionType type, int limit, boolean parkingRequired) {
+	enum Ranking {
+		PLACE_NAME(0), BALANCED(1), SEMANTIC(2);
+
+		private final int vectorWeight;
+
+		Ranking(int vectorWeight) {
+			this.vectorWeight = vectorWeight;
+		}
+
+		public int vectorWeight() {
+			return vectorWeight;
+		}
+	}
+
+	record Criteria(String query, String region, AttractionType type, int limit, boolean parkingRequired,
+		Ranking ranking) {
 
 		public Criteria(String query, String region, AttractionType type, int limit) {
 			this(query, region, type, limit, false);
+		}
+
+		public Criteria(String query, String region, AttractionType type, int limit, boolean parkingRequired) {
+			this(query, region, type, limit, parkingRequired, Ranking.BALANCED);
 		}
 
 		public Criteria {
@@ -20,6 +40,7 @@ public interface AttractionCandidateFinder {
 				throw new IllegalArgumentException("검색어와 1~20 사이의 후보 개수가 필요합니다.");
 			}
 			query = query.strip();
+			Objects.requireNonNull(ranking);
 		}
 	}
 }

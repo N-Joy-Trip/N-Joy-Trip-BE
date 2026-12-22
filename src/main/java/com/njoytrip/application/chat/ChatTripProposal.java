@@ -21,7 +21,6 @@ import org.springframework.stereotype.Service;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
 import com.njoytrip.application.attraction.provider.AttractionVisitValidator;
-import com.njoytrip.application.chat.required.ChatQuestionInterpreter;
 import com.njoytrip.application.chat.required.TripProposalGenerator;
 import com.njoytrip.application.chat.required.TripProposalGenerator.SuggestedVisit;
 import com.njoytrip.application.common.BusinessException;
@@ -43,13 +42,11 @@ class ChatTripProposal {
 		.thenComparingInt(SuggestedVisit::visitOrder);
 	private static final String INVALID_PROPOSAL = "조건에 맞는 일정을 만들지 못했어요. 방문 날짜나 장소 조건을 바꿔 다시 요청해 주세요.";
 
-	private final ChatQuestionInterpreter interpreter;
 	private final AttractionCandidateFinder attractions;
 	private final AttractionVisitValidator availability;
 	private final TripProposalGenerator generator;
 
-	Optional<Result> propose(ChatContext context) {
-		var question = interpreter.interpret(context);
+	Optional<Result> propose(ChatContext context, InterpretedQuestion question) {
 		if (question.intent() != CREATE_ITINERARY && question.intent() != MODIFY_ITINERARY) {
 			return Optional.empty();
 		}

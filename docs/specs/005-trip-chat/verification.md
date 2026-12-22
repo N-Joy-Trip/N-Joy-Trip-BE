@@ -13,7 +13,7 @@
 
 ## LLM·RAG 확장 검증 계획
 
-아래 항목은 구현 후 실행할 검증 기준이다. 기존 목 답변 기반 테스트 결과와 구분한다.
+[ChatSummaryServiceTest](../../../src/test/java/com/njoytrip/application/chat/ChatSummaryServiceTest.java)는 요약 배치 경계, 방별 격리, 실패 후 재처리, 원문 보존과 미완료 대화 처리 순서를 검증한다. 아래 표는 LLM·RAG 기능별 검증 기준이다. 기존 목 답변 기반 테스트 결과와 구분한다.
 
 | 요구사항 | 검증 시나리오 |
 |---|---|

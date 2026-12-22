@@ -39,6 +39,19 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 	List<ChatMessage> findRecentCompleted(@Param("roomId") long roomId, @Param("before") long before, Pageable pageable);
 
 	@Query("""
+		select m from ChatMessage m where m.room.id = :roomId and m.id > :after
+		and m.id <= :through and m.status = COMPLETED order by m.id
+		""")
+	List<ChatMessage> findCompletedAfter(long roomId, long after, long through, Pageable pageable);
+
+	@Query("""
+		select count(m) > 0 from ChatMessage m where m.room.id = :roomId and m.id <= :through
+		and m.status in (PENDING, PROCESSING)
+		""")
+	boolean existsUnfinishedBefore(long roomId, long through);
+
+
+	@Query("""
 		select m.id from ChatMessage m
 		where m.status in (PENDING, PROCESSING) and m.nextDispatchAt <= local datetime
 		  and (m.processingUntil is null or m.processingUntil <= local datetime) and m.attemptCount < :maxAttempts

@@ -1,9 +1,19 @@
 package com.njoytrip.application.chat;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -11,42 +21,142 @@ import org.springframework.stereotype.Component;
 import com.njoytrip.application.chat.provider.ChatContextFinder;
 import com.njoytrip.application.chat.required.ChatBot;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
+import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "chat.enabled", havingValue = "true")
 public class ChatWorker {
 
 	private static final int MAX_ATTEMPTS = 3;
 	private static final int LEASE_SECONDS = 120;
-	private static final int BATCH_SIZE = 20;
+	private static final int EXPIRED_BATCH_SIZE = 100;
 
 	private final ChatMessageWorkRepository work;
 	private final ChatContextFinder contexts;
 	private final ChatBot bot;
-	private final ApplicationEventPublisher events;
-
 	private final Optional<ChatTripProposal> proposals;
 	private final ChatProposalCompletion proposalCompletion;
+	private final ApplicationEventPublisher events;
+	private final TaskExecutor answers;
+	private final TaskExecutor dispatcher;
+	private final int concurrency;
+	private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
+	private final AtomicBoolean refillPending = new AtomicBoolean();
+	private final Timer queueWait;
+	private final Timer firstChunk;
+
+	public ChatWorker(ChatMessageWorkRepository work, ChatContextFinder contexts, ChatBot bot,
+		ApplicationEventPublisher events, Optional<ChatTripProposal> proposals, ChatProposalCompletion proposalCompletion,
+		@Qualifier("chatAnswerExecutor") TaskExecutor answers, @Qualifier("chatScheduler") TaskExecutor dispatcher,
+		MeterRegistry meterRegistry,
+		@Value("${chat.worker-concurrency:8}") int concurrency) {
+		this.work = work;
+		this.contexts = contexts;
+		this.proposals = proposals;
+		this.proposalCompletion = proposalCompletion;
+		this.bot = bot;
+		this.events = events;
+		this.answers = answers;
+		this.dispatcher = dispatcher;
+		this.concurrency = concurrency;
+		this.queueWait = Timer.builder("chat.worker.queue.wait")
+			.description("Time from chat message acceptance to the first worker attempt")
+			.publishPercentileHistogram()
+			.register(meterRegistry);
+		this.firstChunk = Timer.builder("chat.worker.first.chunk")
+			.description("Time from the first worker attempt through publication of its first answer chunk")
+			.publishPercentileHistogram()
+			.serviceLevelObjectives(Duration.ofSeconds(2), Duration.ofMillis(2025), Duration.ofMillis(2050),
+				Duration.ofMillis(2075), Duration.ofMillis(2100), Duration.ofMillis(2200))
+			.register(meterRegistry);
+	}
 
 	@Scheduled(fixedDelayString = "${chat.poll-interval}", initialDelayString = "${chat.poll-interval}",
 		scheduler = "chatScheduler")
 	void processDueMessages() {
-		work.failExpired(MAX_ATTEMPTS);
-		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, BATCH_SIZE))) {
-			int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
-			if (attempt > 0) {
-				process(id, attempt);
+		// Read candidates without locking the dispatch index, then update each row by primary key.
+		for (long id : work.findExpiredIds(MAX_ATTEMPTS, PageRequest.of(0, EXPIRED_BATCH_SIZE))) {
+			work.failExpired(id, MAX_ATTEMPTS);
+		}
+		dispatchDueMessages();
+	}
+
+	// The scheduled poll and completion callbacks use the same single-threaded dispatcher.
+	private void dispatchDueMessages() {
+		int available = concurrency - inFlight.size();
+		if (available == 0) {
+			return;
+		}
+		for (long id : work.findDue(MAX_ATTEMPTS, PageRequest.of(0, concurrency))) {
+			if (!inFlight.add(id)) {
+				continue;
+			}
+			try {
+				answers.execute(() -> answer(id));
+			} catch (TaskRejectedException exception) {
+				inFlight.remove(id);
+				log.warn("Chat answer task could not be scheduled: messageId={}", id, exception);
+				return;
+			}
+			if (--available == 0) {
+				return;
 			}
 		}
 	}
 
-	private void process(long id, int attempt) {
+	private void answer(long id) {
+		boolean processed = false;
+		try {
+			processed = process(id);
+		} finally {
+			inFlight.remove(id);
+			if (processed) {
+				requestRefill();
+			}
+		}
+	}
+
+	private void requestRefill() {
+		if (!refillPending.compareAndSet(false, true)) {
+			return;
+		}
+		try {
+			dispatcher.execute(() -> {
+				refillPending.set(false);
+				dispatchDueMessages();
+			});
+		} catch (TaskRejectedException exception) {
+			refillPending.set(false);
+			log.debug("Chat dispatcher rejected the refill request", exception);
+		}
+	}
+
+	private boolean process(long id) {
+		long startedNanos = System.nanoTime();
+		LocalDateTime startedAt = LocalDateTime.now();
+		int attempt = work.claim(id, LEASE_SECONDS, MAX_ATTEMPTS);
+		if (attempt == 0) {
+			return false;
+		}
+		var message = work.findById(id);
+		if (message.isEmpty()) {
+			return false;
+		}
+		if (attempt == 1) {
+			queueWait.record(Duration.between(message.get().getCreatedAt(), startedAt));
+		}
+		process(message.get(), attempt, startedNanos);
+		return true;
+	}
+
+	private void process(ChatMessage message, int attempt, long startedNanos) {
+		long id = message.getId();
 		var answer = new StringBuilder();
 		try {
 			var context = contexts.findContext(id);
@@ -56,7 +166,7 @@ public class ChatWorker {
 				return;
 			}
 			if (proposal == null) {
-				streamAnswer(id, attempt, context, answer);
+				streamAnswer(id, attempt, context, answer, startedNanos);
 			} else {
 				answer.append(proposal.message());
 			}
@@ -77,13 +187,16 @@ public class ChatWorker {
 			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer));
 		}
 	}
-	private void streamAnswer(long id, int attempt, ChatContext context, StringBuilder answer) {
+	private void streamAnswer(long id, int attempt, ChatContext context, StringBuilder answer, long startedNanos) {
 		bot.streamAnswer(context, chunk -> {
 			if (!chunk.isEmpty()) {
+				boolean first = answer.isEmpty();
 				answer.append(chunk);
 				events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
+				if (first && attempt == 1) {
+					firstChunk.record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
+				}
 			}
 		});
 	}
-
 }

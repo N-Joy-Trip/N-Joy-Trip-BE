@@ -21,6 +21,7 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
@@ -82,3 +83,4 @@ chat:
     enabled: ${CHAT_SUMMARY_ENABLED:false}
   proposal:
     enabled: ${CHAT_PROPOSAL_ENABLED:false}
+  worker-concurrency: ${CHAT_WORKER_CONCURRENCY:8}

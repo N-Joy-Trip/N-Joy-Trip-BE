@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -13,6 +14,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -38,13 +40,19 @@ public class SecurityConfig {
 	public SecurityFilterChain filterChain(HttpSecurity http,
 		GoogleLoginSuccessHandler googleLoginSuccessHandler,
 		JwtAuthenticationFilter jwtAuthenticationFilter,
+		@Value("${monitoring.prometheus-source:127.0.0.1/32}") String prometheusSource,
 		TokenLogoutHandler tokenLogoutHandler,
 		PublicApiRequestMatcher publicApiRequestMatcher,
 		SecurityErrorHandler securityErrorHandler) throws Exception {
 
+		IpAddressMatcher prometheusClient = new IpAddressMatcher(prometheusSource);
+
 		http
 			.authorizeHttpRequests(authorize -> authorize
 				.requestMatchers("/actuator/health").permitAll()
+				.requestMatchers("/actuator/prometheus").access((authentication, context) ->
+					new AuthorizationDecision(
+						prometheusClient.matches(context.getRequest())))
 				.requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
 				.requestMatchers(HttpMethod.POST, "/api/attractions").hasRole("ADMIN")
 				.requestMatchers(HttpMethod.PATCH, "/api/attractions/**").hasRole("ADMIN")

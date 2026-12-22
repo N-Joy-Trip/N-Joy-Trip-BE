@@ -27,7 +27,7 @@ services:
     ports:
       - "127.0.0.1:4566:4566"
     environment:
-      SERVICES: s3
+      SERVICES: s3,sqs
       PERSISTENCE: "1"
       AWS_DEFAULT_REGION: ${AWS_REGION:-ap-northeast-2}
     volumes:

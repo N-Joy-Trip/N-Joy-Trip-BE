@@ -244,6 +244,26 @@ class ChatWorkerTest {
 		assertThat(work.findById(nextId).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 	}
 
+	@Test
+	void queuedMessageUsesAnAvailableWorkerAndAcknowledgesAfterProcessing() {
+		var jobs = new ArrayDeque<Runnable>();
+		var acknowledgements = new ArrayDeque<Long>();
+		var worker = new ChatWorker(work, (question, history, onChunk) -> onChunk.accept(question),
+			events, jobs::add, new SyncTaskExecutor(), meterRegistry, 1);
+
+		worker.submitQueued(messageId, () -> acknowledgements.add(messageId));
+		worker.submitQueued(messageId, () -> acknowledgements.add(messageId));
+
+		assertThat(jobs).hasSize(1);
+		assertThat(acknowledgements).isEmpty();
+
+		jobs.remove().run();
+
+		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
+		assertThat(acknowledgements).containsExactly(messageId);
+		assertThat(meterRegistry.counter("chat.worker.started", "source", "sqs").count()).isEqualTo(1);
+	}
+
 	private ChatMessage message() {
 		return work.findById(messageId).orElseThrow();
 	}

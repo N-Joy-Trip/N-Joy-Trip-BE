@@ -73,5 +73,10 @@ attraction:
 
 chat:
   enabled: ${CHAT_ENABLED:false}
-  poll-interval: 1s
+  poll-interval: ${CHAT_POLL_INTERVAL:1s}
   worker-concurrency: ${CHAT_WORKER_CONCURRENCY:8}
+  sqs:
+    enabled: ${CHAT_SQS_ENABLED:false}
+    queue-url: ${CHAT_SQS_QUEUE_URL:}
+    region: ${AWS_REGION:ap-northeast-2}
+    endpoint: ${CHAT_SQS_ENDPOINT:}

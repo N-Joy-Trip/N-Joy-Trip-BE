@@ -10,6 +10,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -52,6 +54,25 @@ class AttractionVectorIndexTest {
 				""", MediaType.APPLICATION_JSON));
 
 		assertThat(index.findCandidateIds(criteria, 20)).containsExactly(42L);
+		server.verify();
+	}
+
+	@ParameterizedTest
+	@EnumSource(Engine.class)
+	void appliesSpatialIdConstraintsBeforeSelectingVectorNeighbors(Engine engine) {
+		var embedding = mock(EmbeddingModel.class);
+		var builder = RestClient.builder().baseUrl("http://localhost:9200");
+		var server = MockRestServiceServer.bindTo(builder).build();
+		var index = new AttractionVectorIndex(engine, embedding, builder.build(), null, JsonMapper.builder().build());
+		var criteria = new Criteria("카페", null, null, 10);
+		assertThat(index.findCandidateIds(criteria, 20, List.of())).isEmpty();
+		given(embedding.embed("카페")).willReturn(new float[AttractionVectorIndex.DIMENSIONS]);
+		String knn = engine == Engine.OPENSEARCH ? "$.query.knn.embedding" : "$.knn";
+		server.expect(requestTo("http://localhost:9200/" + AttractionVectorIndex.INDEX + "/_search"))
+			.andExpect(jsonPath(knn + ".filter.bool.filter[1].terms.attractionId[0]").value(41))
+			.andRespond(withSuccess("{\"hits\":{\"hits\":[{\"_source\":{\"attractionId\":41}}]}}", MediaType.APPLICATION_JSON));
+
+		assertThat(index.findCandidateIds(criteria, 20, List.of(41L))).containsExactly(41L);
 		server.verify();
 	}
 

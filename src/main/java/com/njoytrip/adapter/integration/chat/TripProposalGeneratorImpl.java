@@ -29,9 +29,8 @@ final class TripProposalGeneratorImpl implements TripProposalGenerator {
 		시각 변경을 요청하지 않은 기존 방문은 startTime과 endTime을 null로 만드세요. 순서만 바뀌는 다른 방문에도 시각을 추가하지 마세요.
 		새로운 방문은 반드시 검색 후보의 attractionId를 사용하고, sourcePlaceId는 null로 만드세요.
 		숙소를 고려해 달라는 요청은 동선 계획에 반영하세요. 숙소 방문을 별도로 요청하지 않았다면 체크인 자체를 관광지 방문으로 추가하지 마세요.
-		이동하는 방문은 DATE(YYYY-MM-DD)를 넣고, 시각을 요청했거나 신규 방문일 때는 HH:mm 형식의 시작·종료 시간도 넣으세요.
-		휴무이거나 운영시간 또는 휴게시간과 충돌하는 시각은 피하세요.
-		새 장소는 운영정보를 확인할 수 있을 때만 추가하세요. 기존 방문의 날짜 이동은 운영정보가 없더라도 제안하세요.
+		새로 추가하거나 이동하는 방문은 DATE(YYYY-MM-DD)를 넣으세요. 방문 시각을 요청한 경우 HH:mm 형식의 시작·종료 시간을 사용하고, 날짜만 요청하면 두 시각을 null로 둡니다.
+		운영정보 누락, 휴무, 영업시간 또는 휴게시간 충돌과 관계없이 사용자가 지정한 장소, 날짜, 시각으로 제안하세요. 운영정보 경고는 서버가 작성합니다.
 		사용자가 삭제를 명시적으로 요청한 기존 방문의 sourcePlaceId만 removedPlaceIds에 넣으세요.
 		이동하거나 순서를 바꾸는 방문은 삭제 목록에 넣지 마세요. 삭제 요청이 없으면 removedPlaceIds는 빈 배열입니다.
 		같은 장소를 반복하는 경우 사용자가 재방문을 의도한 때만 추가하고 revisit를 true로 만드세요.
@@ -56,8 +55,8 @@ final class TripProposalGeneratorImpl implements TripProposalGenerator {
 		{"removedPlaceIds":[],"visits":[
 		  {"sourcePlaceId":21,"attractionId":501,"visitDate":"2027-03-12","startTime":null,"endTime":null,
 		   "visitOrder":1,"reason":"기존 방문을 유지합니다.","revisit":false},
-		  {"sourcePlaceId":null,"attractionId":502,"visitDate":"2027-03-12","startTime":"14:00","endTime":"15:00",
-		   "visitOrder":2,"reason":"앞서 추천한 전시관을 운영시간에 방문합니다.","revisit":false}]}
+		  {"sourcePlaceId":null,"attractionId":502,"visitDate":"2027-03-12","startTime":null,"endTime":null,
+		   "visitOrder":2,"reason":"앞서 추천한 전시관을 일정에 추가합니다.","revisit":false}]}
 
 		예시 2 — 기존 장소를 둘째 날로 이동
 		입력:
@@ -72,18 +71,6 @@ final class TripProposalGeneratorImpl implements TripProposalGenerator {
 		출력:
 		{"removedPlaceIds":[],"visits":[{"sourcePlaceId":22,"attractionId":502,"visitDate":"2027-03-13","startTime":"10:00","endTime":"11:00",
 		  "visitOrder":1,"reason":"같은 방문을 둘째 날 오전 운영시간으로 옮깁니다.","revisit":false}]}
-
-		예시 3 — 확정 가능한 후보가 없는 신규 일정
-		입력:
-		{"context":{"messageId":103,"roomId":4,"question":"오전에 전망대에 들르는 일정을 짜줘","history":[],"summary":null,
-		  "trip":{"planId":11,"title":"전망대 여행","startDate":"2027-03-12","endDate":"2027-03-12","revision":0,"visits":[]}},
-		 "question":{"intent":"CREATE_ITINERARY","searchQuery":"전망대","region":null,"type":"TOURIST_SPOT",
-		   "targetDay":1,"parkingRequired":false,"constraints":["오전 방문"],"preferences":[],"needsClarification":false,
-		   "clarificationQuestion":null,"ranking":"BALANCED","placeNames":[]},
-		 "candidates":[{"attractionId":503,"name":"구름전망대","address":"가상시 산길 30",
-		   "operatingInfo":{"operatingHours":null,"closedDays":null}}]}
-		출력:
-		{"removedPlaceIds":[],"visits":[]}
 		""";
 	private static final String SCHEMA = """
 		{"type":"object","additionalProperties":false,"required":["visits","removedPlaceIds"],"properties":{

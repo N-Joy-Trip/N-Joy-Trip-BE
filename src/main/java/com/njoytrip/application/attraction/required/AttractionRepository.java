@@ -20,6 +20,10 @@ public interface AttractionRepository extends Repository<Attraction, Long> {
 
 	List<Attraction> findAllByIdIn(Collection<Long> ids);
 
+	@Query("select a.id from Attraction a where a.coordinate.latitude between :south and :north "
+		+ "and a.coordinate.longitude between :west and :east")
+	List<Long> findIdsInsideBounds(double south, double north, double west, double east);
+
 	Optional<Attraction> findById(Long id);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)

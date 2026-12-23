@@ -153,6 +153,11 @@ final class ChatFollowUp {
 		return explicitDay(context.question(), DAY);
 	}
 
+	static void logStage(ChatContext context, String stage, long started, int count) {
+		LOG.debug("chat stage messageId={} stage={} elapsedMs={} count={}", context.messageId(), stage,
+			java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), count);
+	}
+
 	static void logResolution(ChatContext context, String operation, List<Visit> candidates, Long visitId,
 		LocalDate destination, String reason) {
 		if (LOG.isDebugEnabled()) {

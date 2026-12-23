@@ -44,6 +44,9 @@ class ChatProposalCompletion {
 		String answer = proposalMessage == null
 			? "여행 일정 제안을 만들었어요. 미리보기에서 기존 일정과 비교해 보세요."
 			: proposalMessage + " 미리보기에서 기존 일정과 비교해 보세요.";
+		if (!draft.operatingWarnings().isEmpty()) {
+			answer += "\n" + String.join(" ", draft.operatingWarnings());
+		}
 		var proposal = proposals.saveAndFlush(TripProposal.create(trip, draft.before(), draft.after(), draft.removedPlaceIds(),
 			id -> entityManager.getReference(Attraction.class, id)));
 		if (messages.completeWithProposal(messageId, attempt, answer, proposal) == 0) {

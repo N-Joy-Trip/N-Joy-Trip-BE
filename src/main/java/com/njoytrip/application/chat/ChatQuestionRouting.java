@@ -17,6 +17,10 @@ final class ChatQuestionRouting {
 
 	private ChatQuestionRouting() {}
 
+	static InterpretedQuestion resolve(ChatContext context, InterpretedQuestion question) {
+		return places(context, readOnlyHistory(context, question));
+	}
+
 	static InterpretedQuestion readOnlyHistory(ChatContext context, InterpretedQuestion question) {
 		if (question.intent() != ChatIntent.MODIFY_ITINERARY || !COMPLETED_CHANGE.matcher(context.question()).find()
 			|| NEW_CHANGE.matcher(context.question()).find()) {

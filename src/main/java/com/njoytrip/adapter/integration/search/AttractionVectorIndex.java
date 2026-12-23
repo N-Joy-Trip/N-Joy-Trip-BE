@@ -46,12 +46,27 @@ public class AttractionVectorIndex implements AttractionVectorSearchIndex {
 
 	@Override
 	public List<Long> findCandidateIds(Criteria criteria, int size) {
+		return searchCandidates(criteria, size, null);
+	}
+
+	@Override
+	public List<Long> findCandidateIds(Criteria criteria, int size, List<Long> eligibleIds) {
+		if (eligibleIds.isEmpty()) {
+			return List.of();
+		}
+		return searchCandidates(criteria, size, eligibleIds);
+	}
+
+	private List<Long> searchCandidates(Criteria criteria, int size, List<Long> eligibleIds) {
 		try {
 			float[] vector = embeddingModel.embed(AttractionRegion.semanticQuery(criteria.query(), criteria.region()));
 			if (vector.length != DIMENSIONS) {
 				throw new Unavailable(new IllegalStateException("관광지 검색용 벡터의 차원이 올바르지 않습니다."));
 			}
 			var filter = AttractionCandidateFilters.filter(criteria);
+			if (eligibleIds != null) {
+				filter = Map.of("bool", Map.of("filter", List.of(filter, Map.of("terms", Map.of("attractionId", eligibleIds)))));
+			}
 			JsonNode result = searchClient.post().uri("/{index}/_search", index).contentType(MediaType.APPLICATION_JSON)
 				.body(searchBody(vector, filter, size)).retrieve().body(JsonNode.class);
 			if (result == null || !result.path("hits").path("hits").isArray()) {

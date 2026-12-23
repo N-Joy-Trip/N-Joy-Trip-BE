@@ -114,13 +114,15 @@ class TripProposalApproverTest {
 	}
 
 	@Test
-	void rejectsNewClosureWithoutChangingAnyPlace() {
+	void addsNewPlaceWithAKnownClosureWarning() {
 		var fixture = fixture(DAY);
 		jdbc.sql("update attraction set closed_days='매주 화요일' where id=?")
 			.param(fixture.newAttractionId()).update();
-		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
-				error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
-		assertUnapplied(fixture, 0);
+		var approval = approve(fixture);
+		assertThat(approval.status()).isEqualTo(Status.APPLIED);
+		assertThat(approval.operatingInfoWarning()).contains("새 미술관", "휴무");
+		assertThat(revision(fixture)).isEqualTo(1);
+		assertThat(approve(fixture)).isEqualTo(approval);
 	}
 
 	@Test
@@ -130,7 +132,7 @@ class TripProposalApproverTest {
 
 		var approved = approve(fixture);
 
-		assertThat(approved.operatingInfoWarning()).contains("박물관", "방문 전에");
+		assertThat(approved.operatingInfoWarning()).contains("박물관", "해당 날짜에 방문 가능 여부는 확인이 필요합니다.");
 		assertThat(fixturePlaces(fixture)).containsExactlyInAnyOrder(fixture.keptPlaceId(), fixture.removedPlaceId());
 		assertThat(jdbc.sql("select visit_date from trip_place where id=?").param(fixture.removedPlaceId())
 			.query(LocalDate.class).single()).isEqualTo(DAY);
@@ -159,33 +161,39 @@ class TripProposalApproverTest {
 	}
 
 	@Test
-	void keepsHourValidationForMovesThatSpecifyATime() {
+	void movesVisitOutsideHoursWithAWarning() {
 		var fixture = fixture(DAY, true, false);
 		updateKeptPlaceHours(fixture, "12:00~18:00", "연중무휴");
 
-		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
-			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
-		assertUnapplied(fixture, 0);
+		var approval = approve(fixture);
+		assertThat(approval.status()).isEqualTo(Status.APPLIED);
+		assertThat(approval.operatingInfoWarning()).contains("박물관", "운영시간을 벗어나요");
+		assertThat(revision(fixture)).isEqualTo(1);
+		assertThat(approve(fixture)).isEqualTo(approval);
 	}
 
 	@Test
-	void rejectsMovingAnExistingVisitToAKnownClosure() {
+	void movesVisitToAKnownClosureWithAWarning() {
 		var fixture = fixture(DAY, true, true);
 		updateKeptPlaceHours(fixture, "09:00~18:00", "매주 수요일");
 
-		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
-			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
-		assertUnapplied(fixture, 0);
+		var approval = approve(fixture);
+		assertThat(approval.status()).isEqualTo(Status.APPLIED);
+		assertThat(approval.operatingInfoWarning()).contains("박물관", "휴무");
+		assertThat(revision(fixture)).isEqualTo(1);
+		assertThat(approve(fixture)).isEqualTo(approval);
 	}
 
 	@Test
-	void stillRejectsAddingANewPlaceWithUnknownHours() {
-		var fixture = fixture(DAY);
+	void addsDateOnlyNewPlaceWithUnknownHoursAndAWarning() {
+		var fixture = fixture(DAY, false, true);
 		jdbc.sql("update attraction set closed_days=null where id=?").param(fixture.newAttractionId()).update();
 
-		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
-			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
-		assertUnapplied(fixture, 0);
+		var approval = approve(fixture);
+		assertThat(approval.status()).isEqualTo(Status.APPLIED);
+		assertThat(approval.operatingInfoWarning()).contains("새 미술관", "해당 날짜에 방문 가능 여부는 확인이 필요합니다.");
+		assertThat(revision(fixture)).isEqualTo(1);
+		assertThat(approve(fixture)).isEqualTo(approval);
 	}
 
 	private void updateKeptPlaceHours(Fixture fixture, String hours, String closedDays) {
@@ -249,8 +257,8 @@ class TripProposalApproverTest {
 			entityManager.persist(remove);
 			var kept = new Visit(keep.getId(), attraction.getId(), "박물관", DAY, null, null, 1, "예약 확인", null);
 			var removed = new Visit(remove.getId(), oldAttraction.getId(), "옛 미술관", DAY, null, null, 2, null, null);
-			var added = new Visit(null, newAttraction.getId(), "새 미술관", newVisitDate, LocalTime.of(11, 0),
-				LocalTime.NOON, 2, null, "전시 관람");
+			var added = new Visit(null, newAttraction.getId(), "새 미술관", newVisitDate, dateOnly ? null : LocalTime.of(11, 0),
+				dateOnly ? null : LocalTime.NOON, 2, null, "전시 관람");
 			var moved = new Visit(keep.getId(), attraction.getId(), "박물관", DAY.plusDays(1),
 				dateOnly ? null : LocalTime.of(10, 0), dateOnly ? null : LocalTime.of(11, 0), 1, "예약 확인", "둘째 날로 이동");
 			var other = new Visit(remove.getId(), oldAttraction.getId(), "옛 미술관", DAY, null, null, 1, null, null);

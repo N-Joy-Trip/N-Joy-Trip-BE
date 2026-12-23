@@ -3,11 +3,13 @@ package com.njoytrip.application.chat;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -52,6 +54,7 @@ public class ChatWorker {
 	private final int concurrency;
 	private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 	private final AtomicBoolean refillPending = new AtomicBoolean();
+	private final MeterRegistry meters;
 	private final Timer queueWait;
 	private final Timer firstChunk;
 
@@ -71,6 +74,7 @@ public class ChatWorker {
 		this.answers = answers;
 		this.dispatcher = dispatcher;
 		this.concurrency = concurrency;
+		this.meters = meterRegistry;
 		this.queueWait = Timer.builder("chat.worker.queue.wait")
 			.description("Time from chat message acceptance to the first worker attempt")
 			.publishPercentileHistogram()
@@ -169,16 +173,16 @@ public class ChatWorker {
 		ChatReplyReference reference = null;
 		boolean memoAnswer;
 		try {
-			var context = contexts.findContext(id);
-			var question = ChatQuestionRouting.readOnlyHistory(context, interpreter.interpret(context));
+			var context = timed(id, "context", () -> contexts.findContext(id));
+			var question = timed(id, "interpret", () -> ChatQuestionRouting.resolve(context, interpreter.interpret(context)));
 			memoAnswer = question.intent() == ChatIntent.VISIT_MEMO;
-			var proposal = proposals.flatMap(service -> service.propose(context, question)).orElse(null);
+			var proposal = timed(id, "proposal", () -> proposals.flatMap(service -> service.propose(context, question)).orElse(null));
 			if (proposal != null && proposal.draft() != null) {
 				proposalCompletion.complete(context, attempt, proposal.draft(), proposal.message()).ifPresent(events::publishEvent);
 				return;
 			}
 			if (proposal == null) {
-				var result = streamAnswer(id, attempt, context, question, answer, startedNanos);
+				var result = timed(id, "answer", () -> streamAnswer(id, attempt, context, question, answer, startedNanos));
 				recommendations = result.recommendations();
 				itineraryContext = result.itineraryContext();
 				reference = result.reference();
@@ -208,13 +212,30 @@ public class ChatWorker {
 		}
 	}
 
+	private <T> T timed(long messageId, String stage, Supplier<T> operation) {
+		long start = System.nanoTime();
+		try {
+			return operation.get();
+		} finally {
+			long elapsed = System.nanoTime() - start;
+			meters.timer("chat.worker.stage", "stage", stage).record(elapsed, TimeUnit.NANOSECONDS);
+			log.debug("chat stage messageId={} stage={} elapsedMs={}", messageId, stage, TimeUnit.NANOSECONDS.toMillis(elapsed));
+		}
+	}
+
 	private ChatAnswerService.Answer streamAnswer(long id, int attempt, ChatContext context, InterpretedQuestion question,
 		StringBuilder answer, long startedNanos) {
-		return answerService.stream(context, question, chunk -> {
+		long interval = TimeUnit.MILLISECONDS.toNanos(100);
+		var lastPublished = new AtomicLong();
+		return answerService.streamResolved(context, question, chunk -> {
 			if (!chunk.isEmpty()) {
 				boolean first = answer.isEmpty();
 				answer.append(chunk);
-				events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
+				long now = System.nanoTime();
+				if (first || now - lastPublished.get() >= interval) {
+					events.publishEvent(new ChatMessageProgress(id, attempt, answer.toString()));
+					lastPublished.set(now);
+				}
 				if (first && attempt == 1) {
 					firstChunk.record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
 				}

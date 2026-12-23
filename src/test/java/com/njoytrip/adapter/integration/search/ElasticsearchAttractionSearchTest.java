@@ -20,6 +20,7 @@ import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ra
 import com.njoytrip.application.attraction.provider.AttractionSearch.Area;
 import com.njoytrip.application.attraction.provider.AttractionSearch.Criteria;
 import com.njoytrip.application.common.BusinessException;
+import com.njoytrip.domain.attraction.Coordinate;
 import com.njoytrip.domain.attraction.enums.AttractionType;
 
 class ElasticsearchAttractionSearchTest {
@@ -55,6 +56,35 @@ class ElasticsearchAttractionSearchTest {
 		var criteria = new AttractionCandidateFinder.Criteria("비 오는 날 가족 전시", "서울",
 			AttractionType.CULTURAL_FACILITY, 6, false, Ranking.SEMANTIC);
 		assertThat(search.findCandidateIds(criteria, 20)).containsExactly(41L);
+		server.verify();
+	}
+
+	@Test
+	void searchesWithinLandmarkRadiusAndUsesCafePreferencesForRanking() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.filter[0].bool.filter[0].term.type").value("RESTAURANT"))
+			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.distance").value("2km"))
+			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.location.lat").value(35.83))
+			.andExpect(jsonPath("$.query.bool.filter[2].bool.should[0].multi_match.query").value("카페"))
+			.andExpect(jsonPath("$.query.bool.should.bool.should[1].match.description.query").value("분위기 좋은 카페"))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+
+		var criteria = new AttractionCandidateFinder.Criteria("분위기 좋은 카페", "경주",
+			AttractionType.RESTAURANT, 10, false, Ranking.SEMANTIC, null, new Coordinate(35.83, 129.21), true);
+		assertThat(search.findCandidateIds(criteria, 30)).containsExactly(41L);
+		server.verify();
+	}
+
+	@Test
+	void ordersSpatialResultsByDistanceWhenNearestWasRequested() {
+		server.expect(requestTo(URL))
+			.andExpect(jsonPath("$.query.bool.filter[1].geo_distance.distance").value("2km"))
+			.andExpect(jsonPath("$.sort[0]._geo_distance.location.lat").value(35.83))
+			.andExpect(jsonPath("$.sort[0]._geo_distance.order").value("asc"))
+			.andRespond(withSuccess(hits(HIT), MediaType.APPLICATION_JSON));
+		var criteria = new AttractionCandidateFinder.Criteria("전시관", "경주", AttractionType.CULTURAL_FACILITY,
+			10, false, Ranking.NEAREST, null, new Coordinate(35.83, 129.21), false);
+		assertThat(search.findCandidateIds(criteria, 30)).containsExactly(41L);
 		server.verify();
 	}
 

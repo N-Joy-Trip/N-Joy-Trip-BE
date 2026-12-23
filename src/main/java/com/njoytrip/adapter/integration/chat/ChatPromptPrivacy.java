@@ -31,6 +31,13 @@ final class ChatPromptPrivacy {
 			turns(context.history()), redact(context.summary()), schedule, previousReply(context.previousReply()));
 	}
 
+	static ChatContext candidateContext(ChatContext context) {
+		var safe = context(context);
+		var trip = safe.trip();
+		return new ChatContext(safe.messageId(), safe.roomId(), safe.question(), List.of(), null,
+			new TripContext(trip.planId(), trip.title(), trip.startDate(), trip.endDate(), List.of(), trip.revision()));
+	}
+
 	private static PreviousReply previousReply(PreviousReply previous) {
 		if (previous == null) {
 			return null;
@@ -38,7 +45,8 @@ final class ChatPromptPrivacy {
 		var reference = previous.reference();
 		var places = reference.places().stream().map(place -> new Place(place.visitId(), place.attractionId(),
 			place.day(), place.visitOrder(), redact(place.name()))).toList();
-		return new PreviousReply(previous.messageId(), new ChatReplyReference(reference.day(), reference.scope(), places));
+		return new PreviousReply(previous.messageId(), new ChatReplyReference(reference.day(), reference.scope(), places, reference.search() == null ? null
+			: new ChatReplyReference.Search(redact(reference.search().region()), redact(reference.search().nearbyPlace()), reference.search().type())));
 	}
 
 	static List<ConversationTurn> turns(List<ConversationTurn> turns) {

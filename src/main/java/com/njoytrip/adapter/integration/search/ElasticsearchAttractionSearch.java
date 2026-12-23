@@ -54,10 +54,28 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 
 	@Override
 	public List<Long> findCandidateIds(AttractionCandidateFinder.Criteria criteria, int size) {
-		var query = Map.of("bool", Map.of("must", candidateText(criteria.query(), criteria.ranking()),
-			"filter", AttractionCandidateFilters.filter(criteria)));
+		List<Object> filters = new ArrayList<>();
+		filters.add(AttractionCandidateFilters.filter(criteria));
+		if (criteria.center() != null) {
+			var center = criteria.center();
+			filters.add(Map.of("geo_distance", Map.of("distance", AttractionCandidateFinder.Criteria.NEARBY_RADIUS_KM + "km",
+				"location", point(center.latitude(), center.longitude()))));
+		}
+		Map<String, Object> query;
+		if (criteria.cafeRequested()) {
+			filters.add(Map.of("bool", Map.of("minimum_should_match", 1, "should", List.of(
+				keywordMatch("카페"), keywordMatch("커피"), keywordMatch("cafe"), keywordMatch("coffee")))));
+			query = Map.of("bool", Map.of("should", candidateText(criteria.query(), criteria.ranking()), "filter", filters));
+		} else {
+			query = Map.of("bool", Map.of("must", candidateText(criteria.query(), criteria.ranking()), "filter",
+				criteria.center() == null ? filters.getFirst() : filters));
+		}
+		var sort = criteria.center() != null && criteria.ranking() == Ranking.NEAREST
+			? Map.of("_geo_distance", Map.of("location", point(criteria.center().latitude(), criteria.center().longitude()),
+				"order", "asc", "unit", "km"))
+			: Map.of("_score", "desc");
 		JsonNode hits = search(Map.of("size", size, "track_total_hits", false, "_source", List.of("attractionId"),
-			"query", query, "sort", List.of(Map.of("_score", "desc"), ID_SORT)));
+			"query", query, "sort", List.of(sort, ID_SORT)));
 		List<Long> ids = new ArrayList<>(hits.size());
 		hits.forEach(hit -> ids.add(hit.path("_source").path("attractionId").asLong()));
 		return ids;
@@ -116,7 +134,7 @@ class ElasticsearchAttractionSearch implements AttractionSearchIndex {
 	private Map<String, Object> candidateText(String query, Ranking ranking) {
 		var lexical = textQuery(query);
 		return switch (ranking) {
-			case BALANCED -> lexical;
+			case BALANCED, NEAREST -> lexical;
 			case PLACE_NAME -> Map.of("bool", Map.of("must", lexical, "should",
 				Map.of("constant_score", Map.of("filter", compactExactName(query), "boost", 80))));
 			case SEMANTIC -> Map.of("bool", Map.of("should", List.of(lexical,

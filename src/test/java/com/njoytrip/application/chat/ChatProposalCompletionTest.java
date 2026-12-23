@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,7 @@ class ChatProposalCompletionTest {
 		int attempt = claimDueMessage(fixture.messageId());
 		var event = completion.complete(contexts.findContext(fixture.messageId()), attempt, fixture.draft(),
 			"미술관을 추가하는 제안을 만들었어요.").orElseThrow();
-		assertThat(event.answer()).contains("미술관을 추가하는 제안", "미리보기");
+		assertThat(event.answer()).contains("미술관을 추가하는 제안", "미리보기", "미술관은(는) 해당 날짜에 휴무예요.");
 
 		assertThat(messages.findById(fixture.messageId()).orElseThrow().getProposalId()).isEqualTo(event.proposalId());
 		var preview = proposals.find(fixture.owner(), fixture.planId(), event.proposalId());
@@ -110,7 +111,8 @@ class ChatProposalCompletionTest {
 			var after = new Visit(null, newAttraction.getId(), "미술관", DAY, LocalTime.of(11, 0),
 				LocalTime.NOON, 2, null, "전시 관람");
 			return new Fixture(owner, trip.getId(), message.getId(), before,
-				new ChatTripProposal.Draft(List.of(before), List.of(before, after)));
+				new ChatTripProposal.Draft(List.of(before), List.of(before, after), Set.of(),
+					List.of("미술관은(는) 해당 날짜에 휴무예요.")));
 		});
 	}
 

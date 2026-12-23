@@ -74,7 +74,7 @@ public class OperatingInfoAssessment {
 			}
 			return hours;
 		} catch (RuntimeException unavailable) {
-			// Retain the unknown result and fall back to other candidates.
+			// Retain the unknown result when normalization is unavailable.
 			return null;
 		}
 	}

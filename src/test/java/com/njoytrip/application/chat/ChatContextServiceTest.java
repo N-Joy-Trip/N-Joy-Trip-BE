@@ -47,10 +47,10 @@ class ChatContextServiceTest {
 	}
 
 	@Test
-	void onlyLastFiveEarlierCompletedTurnsOfThisRoomInChronologicalOrder() {
+	void onlyLastTenEarlierCompletedTurnsOfThisRoomInChronologicalOrder() {
 		var room = room("서울", null);
 		var other = room("부산", null);
-		for (int i = 1; i <= 6; i++) {
+		for (int i = 1; i <= 11; i++) {
 			complete(message(room, "질문" + i));
 		}
 		message(room, "미완료");
@@ -60,8 +60,9 @@ class ChatContextServiceTest {
 
 		var history = load(question).history();
 		assertThat(history).extracting(ChatContext.ConversationTurn::question)
-			.containsExactly("질문2", "질문3", "질문4", "질문5", "질문6");
-		assertThat(history.getLast().answer()).isEqualTo("질문6 답변");
+			.containsExactly("질문2", "질문3", "질문4", "질문5", "질문6",
+				"질문7", "질문8", "질문9", "질문10", "질문11");
+		assertThat(history.getLast().answer()).isEqualTo("질문11 답변");
 	}
 
 	@Test

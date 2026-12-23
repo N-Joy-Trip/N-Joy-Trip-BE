@@ -66,7 +66,7 @@ class TripProposalApprovalService implements TripProposalApprover {
 		var existing = proposal.getPlaces().stream().filter(place -> !place.isProposed())
 			.map(TripProposalPlace::getVisit).filter(visit -> visit.sourcePlaceId() != null)
 			.collect(Collectors.toMap(Visit::sourcePlaceId, Function.identity()));
-		var unconfirmedPlaces = new LinkedHashSet<String>();
+		var operatingWarnings = new LinkedHashSet<String>();
 		var toVerify = visits.stream().filter(visit -> hasTime(visit) || visit.sourcePlaceId() == null
 			|| movedToDifferentDay(existing.get(visit.sourcePlaceId()), visit)).toList();
 		var operatingInfo = new HashMap<Long, OperatingInfo>();
@@ -77,17 +77,15 @@ class TripProposalApprovalService implements TripProposalApprover {
 		}
 		for (var visit : toVerify) {
 			var info = operatingInfo.get(visit.attractionId());
-			boolean moved = movedToDifferentDay(existing.get(visit.sourcePlaceId()), visit);
-			var availability = !moved && !hasTime(visit) ? VisitAvailability.INVALID_TIME
-				: operatingInfoAssessment.verifyCached(info, visit.visitDate(), visit.startTime(), visit.endTime());
-			if (availability == VisitAvailability.NEEDS_CONFIRMATION && moved) {
-				unconfirmedPlaces.add(visit.name());
-			} else if (!availability.canSchedule()) {
+			var availability = operatingInfoAssessment.verifyCached(info, visit.visitDate(), visit.startTime(), visit.endTime());
+			if (availability == VisitAvailability.INVALID_TIME) {
 				throw new BusinessException(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE);
 			}
+			if (!availability.canSchedule()) {
+				operatingWarnings.add(availability.operatingWarning(visit.name()));
+			}
 		}
-		return unconfirmedPlaces.isEmpty() ? null
-			: String.join(", ", unconfirmedPlaces) + "의 운영정보를 확인하지 못했어요. 방문 전에 운영시간과 휴무일을 확인해 주세요.";
+		return operatingWarnings.isEmpty() ? null : String.join(" ", operatingWarnings);
 	}
 
 	private static boolean hasTime(Visit visit) {

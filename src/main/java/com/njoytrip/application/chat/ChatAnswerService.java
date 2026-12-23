@@ -15,6 +15,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.NearbyAttraction;
+import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.required.AttractionRepository;
 import com.njoytrip.application.chat.InterpretedQuestion.PlaceScope;
 import com.njoytrip.application.chat.required.ChatBot;
@@ -41,7 +43,11 @@ class ChatAnswerService {
 	private final ChatHistoryAnswer history;
 
 	Answer stream(ChatContext context, InterpretedQuestion request, Consumer<String> onChunk) {
-		var question = ChatQuestionRouting.places(context, request);
+		return streamResolved(context, ChatQuestionRouting.resolve(context, request), onChunk);
+	}
+
+	Answer streamResolved(ChatContext context, InterpretedQuestion request, Consumer<String> onChunk) {
+		var question = request.withSearchContext(context.question(), ChatFollowUp.reference(context).search());
 		if (question.intent() == ChatIntent.OFF_TOPIC) {
 			onChunk.accept("여행과 관련된 질문을 해 주세요.");
 			return new Answer(List.of(), null, null);
@@ -70,32 +76,59 @@ class ChatAnswerService {
 		}
 		int candidateLimit = question.intent() == ChatIntent.RECOMMENDATION
 			? RECOMMENDATION_CANDIDATE_LIMIT : CANDIDATE_LIMIT;
-		var criteria = question.toCriteria(candidateLimit);
+		var criteria = question.toCriteria(candidateLimit, context.question());
+		var search = question.intent() == ChatIntent.RECOMMENDATION && criteria.isPresent()
+			? criteria.map(c -> new ChatReplyReference.Search(c.region(), c.nearbyPlace(), c.type())).orElseThrow() : null;
+		var emptySearch = search == null ? null : new ChatReplyReference(question.targetDay(), Scope.SEARCH, List.of(), search);
 		List<Attraction> places = List.of();
+		Map<Long, Double> distances = Map.of();
+		boolean nearest = criteria.filter(value -> value.ranking() == Ranking.NEAREST).isPresent();
 		if (criteria.isPresent()) {
 			if (attractions.isEmpty()) {
 				onChunk.accept("지금은 관광지 검색을 이용할 수 없어요. 잠시 후 다시 질문해 주세요.");
 				return new Answer(List.of(), null, null);
 			}
-			places = attractions.orElseThrow().findCandidates(criteria.orElseThrow());
+			var requestCriteria = criteria.orElseThrow();
+			if (nearest && requestCriteria.nearbyPlace() == null) {
+				onChunk.accept("어느 장소에서 가장 가까운 곳을 찾을까요?");
+				return new Answer(List.of(), null, emptySearch);
+			}
+			long started = System.nanoTime();
+			try {
+				var finder = attractions.orElseThrow();
+				if (requestCriteria.nearbyPlace() == null) {
+					places = finder.findCandidates(requestCriteria);
+				} else {
+					var nearby = finder.findNearby(requestCriteria);
+					places = nearby.stream().map(NearbyAttraction::attraction).toList();
+					distances = nearby.stream().collect(Collectors.toMap(item -> item.attraction().getId(), NearbyAttraction::distanceKm));
+				}
+			} catch (AttractionCandidateFinder.NearbyPlaceUnavailable unavailable) {
+				onChunk.accept("주변을 검색할 기준 장소를 특정하지 못했어요. 지역과 장소명을 알려 주세요.");
+				return new Answer(List.of(), null, emptySearch);
+			}
+			ChatFollowUp.logStage(context, "search", started, places.size());
 			if (places.isEmpty()) {
 				onChunk.accept("조건에 맞는 장소를 찾지 못했어요. 지역이나 원하는 장소 유형을 바꿔 볼까요?");
-				return new Answer(List.of(), null, null);
+				return new Answer(List.of(), null, emptySearch);
 			}
 		}
 		if (question.intent() != ChatIntent.RECOMMENDATION) {
 			bot.streamAnswer(context, question, places, onChunk);
 			return new Answer(List.of(), null, null);
 		}
-		var recommendations = recommendations(context, question, places);
+		long started = System.nanoTime();
+		var recommendations = nearest ? nearestRecommendations(places, distances)
+			: recommendations(context, question, places, distances);
+		ChatFollowUp.logStage(context, "recommendation", started, recommendations.size());
 		if (recommendations.isEmpty()) {
 			onChunk.accept("조건에 맞는 추천 장소를 찾지 못했어요.");
-			return new Answer(List.of(), null, null);
+			return new Answer(List.of(), null, emptySearch);
 		}
 		onChunk.accept(question.targetDay() == null ? "추천 장소를 골랐어요." : "Day " + question.targetDay() + " 추천 장소예요.");
 		var references = recommendations.stream()
 			.map(place -> new Place(null, place.attractionId(), question.targetDay(), null, place.name())).toList();
-		return new Answer(recommendations, null, new ChatReplyReference(question.targetDay(), Scope.PLACES, references));
+		return new Answer(recommendations, null, new ChatReplyReference(question.targetDay(), Scope.PLACES, references, search));
 	}
 
 	private Answer filterPlaces(ChatContext context, InterpretedQuestion question, Consumer<String> onChunk) {
@@ -158,7 +191,12 @@ class ChatAnswerService {
 		return new Answer(cards, null, new ChatReplyReference(scopeDay, Scope.PLACES, references));
 	}
 
-	private List<ChatRecommendation> recommendations(ChatContext context, InterpretedQuestion question, List<Attraction> places) {
+	private List<ChatRecommendation> nearestRecommendations(List<Attraction> places, Map<Long, Double> distances) {
+		return places.stream().limit(4).map(place -> recommendation(place, null, distances.get(place.getId()))).toList();
+	}
+
+	private List<ChatRecommendation> recommendations(ChatContext context, InterpretedQuestion question, List<Attraction> places,
+		Map<Long, Double> distances) {
 		if (places.isEmpty()) {
 			return List.of();
 		}
@@ -167,18 +205,22 @@ class ChatAnswerService {
 		return bot.recommend(context, question, places).stream()
 			.filter(place -> byId.containsKey(place.attractionId()) && usedIds.add(place.attractionId()))
 			.limit(4)
-			.map(place -> recommendation(byId.get(place.attractionId()), place.summary()))
+			.map(place -> recommendation(byId.get(place.attractionId()), place.summary(), distances.get(place.attractionId())))
 			.toList();
 	}
 
 	record Answer(List<ChatRecommendation> recommendations, String itineraryContext, ChatReplyReference reference) {}
 
 	private ChatRecommendation recommendation(Attraction place, String summary) {
+		return recommendation(place, summary, null);
+	}
+
+	private ChatRecommendation recommendation(Attraction place, String summary, Double distanceKm) {
 		var coordinate = place.getCoordinate();
 		var image = place.getImage();
 		return new ChatRecommendation(place.getId(), place.getName(), place.getAddress(),
 			image == null ? null : image.url(), place.getType(), coordinate.latitude(), coordinate.longitude(),
-			normalizeSummary(summary));
+			normalizeSummary(summary), distanceKm);
 	}
 
 	private String normalizeSummary(String summary) {

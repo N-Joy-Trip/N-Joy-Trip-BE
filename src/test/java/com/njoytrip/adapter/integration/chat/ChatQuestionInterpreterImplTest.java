@@ -35,7 +35,7 @@ class ChatQuestionInterpreterImplTest {
 	private static final String RESULT = """
 		{"intent":"RECOMMENDATION","searchQuery":"실내 전시","region":"속초","type":"CULTURAL_FACILITY",
 		 "targetDay":2,"parkingRequired":false,"constraints":["장거리 도보 제외"],"preferences":["실내"],
-		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[],"move":null,"visitOrder":null,"lookupScope":null,"placeScope":null}
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[],"move":null,"visitOrder":null,"lookupScope":null,"placeScope":null,"nearbyPlace":null}
 		""";
 
 
@@ -73,12 +73,28 @@ class ChatQuestionInterpreterImplTest {
 	}
 
 	@Test
+	void parsesAnAdministrativeAreaAndLandmarkSeparatelyFromCafePreferences() {
+		server.completion(RESULT.replace("실내 전시", "분위기 좋은 카페")
+			.replace("속초", "경주").replace("CULTURAL_FACILITY", "SHOPPING")
+			.replace("\"nearbyPlace\":null", "\"nearbyPlace\":\"황리단길\""));
+
+		var interpreted = interpreter.interpret(CONTEXT);
+		var criteria = interpreted.toCriteria(10).orElseThrow();
+
+		assertThat(criteria.region()).isEqualTo("경주");
+		assertThat(criteria.nearbyPlace()).isEqualTo("황리단길");
+		assertThat(criteria.type()).isEqualTo(AttractionType.RESTAURANT);
+		assertThat(criteria.query()).isEqualTo("분위기 좋은 카페");
+		assertThat(criteria.cafeRequested()).isTrue();
+	}
+
+	@Test
 	void parsesDifferentSourceAndDestinationDaysAndKeepsTheOriginalPlaceReference() {
 		server.completion("""
 			{"intent":"MODIFY_ITINERARY","searchQuery":null,"region":null,"type":null,
 			 "targetDay":2,"parkingRequired":false,"constraints":[],"preferences":[],
 			 "needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[],
-			 "move":{"sourceDay":1,"placeReference":"곱창골묵","contextPlaceReference":null,"sourceVisitOrder":null},"visitOrder":null,"lookupScope":null,"placeScope":null}
+			 "move":{"sourceDay":1,"placeReference":"곱창골묵","contextPlaceReference":null,"sourceVisitOrder":null},"visitOrder":null,"lookupScope":null,"placeScope":null,"nearbyPlace":null}
 			""");
 
 		var result = interpreter.interpret(CONTEXT);
@@ -96,7 +112,7 @@ class ChatQuestionInterpreterImplTest {
 			{"intent":"VISIT_MEMO","searchQuery":"도시 숲","region":null,"type":null,
 			 "targetDay":1,"parkingRequired":false,"constraints":[],"preferences":[],
 			 "needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[],
-			 "move":null,"visitOrder":2,"lookupScope":"VISIT","placeScope":null}
+			 "move":null,"visitOrder":2,"lookupScope":"VISIT","placeScope":null,"nearbyPlace":null}
 			""");
 
 		var result = interpreter.interpret(CONTEXT);
@@ -115,7 +131,7 @@ class ChatQuestionInterpreterImplTest {
 			{"intent":"%s","searchQuery":null,"region":null,"type":null,
 			 "targetDay":1,"parkingRequired":false,"constraints":[],"preferences":[],
 			 "needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[],
-			 "move":null,"visitOrder":null,"lookupScope":null,"placeScope":null}
+			 "move":null,"visitOrder":null,"lookupScope":null,"placeScope":null,"nearbyPlace":null}
 			""".formatted(intent));
 
 		var result = interpreter.interpret(CONTEXT);

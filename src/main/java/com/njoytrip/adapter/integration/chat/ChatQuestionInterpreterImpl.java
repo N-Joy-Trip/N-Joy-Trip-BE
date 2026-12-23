@@ -70,6 +70,10 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		  NEXT_VISIT는 직전 안내에서 확인한 기준 방문도 사용할 수 있다. 별도 장소명이 없더라도 서버가 일정과 대화에서 찾을 수 있으면 확인 질문을 생략한다.
 		- PLACE_INFO의 searchQuery에는 장소명만 넣는다. 새 후보를 찾는 요청은 searchQuery에 검색할 특징을 담고 region에는 확인된 지역만 넣는다.
 		  지시어와 region에 넣은 지역명은 검색어에서 뺀다. 유형이 하나로 정해졌을 때만 type을 넣고, 주차가 필수일 때만 parkingRequired를 true로 둔다.
+			- region은 행정구역이다. 추천에서 특정 장소 주변을 찾으면 가까움의 기준 장소명을 nearbyPlace에 넣고, 그 장소명과 주변·근처 표현을 searchQuery에서 뺀다.
+			  기준 장소의 행정구역을 알 수 없으면 region을 null로 둔다. 단독으로 완결된 새 검색에는 이전의 세부 기준 장소를 물려주지 않는다.
+			  현재 질문이 이전 위치를 가리키거나 직전 검색 조건의 일부만 바꾸는 요청일 때만 이전 기준 장소를 사용한다.
+			  카페는 RESTAURANT이며 searchQuery에 원하는 장소 종류와 분위기 같은 순위 조건을 담는다. 추천 외에는 nearbyPlace를 null로 둔다.
 		  반드시 충족할 조건은 constraints, 선택적 선호는 preferences에 담는다.
 		- 검색 순위는 이름 중심 PLACE_NAME, 키워드와 의미를 함께 볼 때 BALANCED, 분위기나 활동 중심이면 SEMANTIC이다.
 		  두 장소를 기준으로 주변 후보를 찾는 경우 두 장소는 검색의 기준이다. 추가할 장소 목록에 넣지 않는다.
@@ -174,7 +178,7 @@ final class ChatQuestionInterpreterImpl implements ChatQuestionInterpreter {
 		var types = Arrays.stream(AttractionType.values()).filter(AttractionType::isSupported).map(Enum::name).toList();
 		var properties = Map.ofEntries(
 			Map.entry("intent", Map.of("type", "string", "enum", ChatIntent.values())),
-			Map.entry("searchQuery", text), Map.entry("region", text),
+			Map.entry("searchQuery", text), Map.entry("region", text), Map.entry("nearbyPlace", text),
 			Map.entry("type", Map.of("anyOf", List.of(Map.of("type", "string", "enum", types), Map.of("type", "null")))),
 			Map.entry("targetDay", day), Map.entry("visitOrder", day), Map.entry("move", move),
 			Map.entry("placeScope", Map.of("anyOf", List.of(Map.of("type", "string", "enum",

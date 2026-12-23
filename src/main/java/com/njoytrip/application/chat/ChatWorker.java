@@ -24,6 +24,7 @@ import com.njoytrip.application.chat.required.ChatQuestionInterpreter;
 import com.njoytrip.application.chat.required.ChatMessageWorkRepository;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.ChatRecommendation;
+import com.njoytrip.domain.chat.ChatReplyReference;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -164,20 +165,27 @@ public class ChatWorker {
 		long id = message.getId();
 		var answer = new StringBuilder();
 		List<ChatRecommendation> recommendations = List.of();
+		String itineraryContext = null;
+		ChatReplyReference reference = null;
+		boolean memoAnswer;
 		try {
 			var context = contexts.findContext(id);
-			var question = interpreter.interpret(context);
+			var question = ChatQuestionRouting.readOnlyHistory(context, interpreter.interpret(context));
+			memoAnswer = question.intent() == ChatIntent.VISIT_MEMO;
 			var proposal = proposals.flatMap(service -> service.propose(context, question)).orElse(null);
 			if (proposal != null && proposal.draft() != null) {
-				proposalCompletion.complete(context, attempt, proposal.draft()).ifPresent(events::publishEvent);
+				proposalCompletion.complete(context, attempt, proposal.draft(), proposal.message()).ifPresent(events::publishEvent);
 				return;
 			}
 			if (proposal == null) {
-				recommendations = streamAnswer(id, attempt, context, question, answer, startedNanos);
+				var result = streamAnswer(id, attempt, context, question, answer, startedNanos);
+				recommendations = result.recommendations();
+				itineraryContext = result.itineraryContext();
+				reference = result.reference();
 			} else {
 				answer.append(proposal.message());
 			}
-			if (answer.toString().isBlank()) {
+			if (answer.isEmpty() || (!memoAnswer && answer.toString().isBlank())) {
 				throw new IllegalStateException("여행 답변이 비어 있습니다.");
 			}
 		} catch (RuntimeException exception) {
@@ -193,14 +201,14 @@ public class ChatWorker {
 			return;
 		}
 		String completedAnswer = answer.toString();
-		int updated = recommendations.isEmpty() ? work.complete(id, attempt, completedAnswer)
-			: work.completeWithRecommendations(id, attempt, completedAnswer, recommendations);
+		int updated = recommendations.isEmpty() ? work.complete(id, attempt, completedAnswer, memoAnswer, itineraryContext, reference)
+			: work.completeWithRecommendations(id, attempt, completedAnswer, recommendations, reference);
 		if (updated > 0) {
 			events.publishEvent(new ChatMessageFinished(id, ChatMessageStatus.COMPLETED, completedAnswer, null, recommendations));
 		}
 	}
 
-	private List<ChatRecommendation> streamAnswer(long id, int attempt, ChatContext context, InterpretedQuestion question,
+	private ChatAnswerService.Answer streamAnswer(long id, int attempt, ChatContext context, InterpretedQuestion question,
 		StringBuilder answer, long startedNanos) {
 		return answerService.stream(context, question, chunk -> {
 			if (!chunk.isEmpty()) {

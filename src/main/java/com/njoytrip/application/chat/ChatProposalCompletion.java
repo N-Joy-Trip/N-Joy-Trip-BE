@@ -26,7 +26,7 @@ class ChatProposalCompletion {
 	private final EntityManager entityManager;
 
 	@Transactional
-	Optional<ChatMessageFinished> complete(ChatContext context, int attempt, ChatTripProposal.Draft draft) {
+	Optional<ChatMessageFinished> complete(ChatContext context, int attempt, ChatTripProposal.Draft draft, String proposalMessage) {
 		long messageId = context.messageId();
 		long tripId = context.trip().planId();
 		var trip = messages.findRoomOwner(messageId, tripId)
@@ -41,8 +41,10 @@ class ChatProposalCompletion {
 			}
 			return Optional.of(new ChatMessageFinished(messageId, ChatMessageStatus.COMPLETED, answer));
 		}
-		String answer = "여행 일정 제안을 만들었어요. 미리보기에서 기존 일정과 비교해 보세요.";
-		var proposal = proposals.saveAndFlush(TripProposal.create(trip, draft.before(), draft.after(),
+		String answer = proposalMessage == null
+			? "여행 일정 제안을 만들었어요. 미리보기에서 기존 일정과 비교해 보세요."
+			: proposalMessage + " 미리보기에서 기존 일정과 비교해 보세요.";
+		var proposal = proposals.saveAndFlush(TripProposal.create(trip, draft.before(), draft.after(), draft.removedPlaceIds(),
 			id -> entityManager.getReference(Attraction.class, id)));
 		if (messages.completeWithProposal(messageId, attempt, answer, proposal) == 0) {
 			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();

@@ -3,19 +3,19 @@ package com.njoytrip.application.chat;
 import static com.njoytrip.application.chat.ChatIntent.CREATE_ITINERARY;
 import static com.njoytrip.application.chat.ChatIntent.MODIFY_ITINERARY;
 
-import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -27,7 +27,9 @@ import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Cr
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.provider.AttractionVisitValidator;
 import com.njoytrip.application.chat.required.TripProposalGenerator;
+import com.njoytrip.application.chat.required.TripProposalGenerator.ResolvedMove;
 import com.njoytrip.application.chat.required.TripProposalGenerator.SuggestedVisit;
+import com.njoytrip.application.chat.required.TripProposalGenerator.Suggestion;
 import com.njoytrip.application.common.BusinessException;
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.VisitAvailability;
@@ -55,7 +57,8 @@ class ChatTripProposal {
 		if (question.intent() != CREATE_ITINERARY && question.intent() != MODIFY_ITINERARY) {
 			return Optional.empty();
 		}
-		if (question.needsClarification()) {
+		var moveRequest = question.intent() == MODIFY_ITINERARY ? ChatFollowUp.moveRequest(context, question) : null;
+		if (question.needsClarification() && moveRequest == null) {
 			return Optional.of(new Result(question.clarificationQuestion(), null));
 		}
 		var trip = context.trip();
@@ -63,6 +66,9 @@ class ChatTripProposal {
 			return Optional.of(new Result("여행 시작일과 종료일을 먼저 정해 주세요.", null));
 		}
 		try {
+			if (moveRequest != null) {
+				return Optional.of(moveExistingVisit(context, question, moveRequest));
+			}
 			var candidates = candidates(question);
 			if (candidates.isEmpty() && trip.visits().isEmpty()) {
 				return Optional.of(new Result("조건에 맞는 관광지를 찾지 못했어요. 지역이나 유형을 바꿔 주세요.", null));
@@ -77,11 +83,67 @@ class ChatTripProposal {
 		}
 	}
 
+	private Result moveExistingVisit(ChatContext context, InterpretedQuestion question, InterpretedQuestion.MoveRequest request) {
+		var trip = context.trip();
+		var targetDay = ChatFollowUp.destinationDay(context, question);
+		if (targetDay == null) {
+			ChatFollowUp.logResolution(context, "move", List.of(), null, null, "destination_missing");
+			throw new InvalidProposal("몇 일차로 옮길까요?");
+		}
+		LocalDate destination = null;
+		var sourceDay = ChatFollowUp.sourceDay(context, request);
+		LocalDate sourceDate;
+		try {
+			destination = dateForDay(trip, targetDay);
+			sourceDate = sourceDay == null ? null : dateForDay(trip, sourceDay);
+		} catch (InvalidProposal invalidDay) {
+			ChatFollowUp.logResolution(context, "move", List.of(), null, destination,
+				destination == null ? "destination_outside_trip" : "source_outside_trip");
+			throw invalidDay;
+		}
+		var matches = ChatFollowUp.visits(context, sourceDate, request.placeReference(),
+			request.contextPlaceReference(), request.sourceVisitOrder());
+		if (matches.isEmpty()) {
+			ChatFollowUp.logResolution(context, "move", matches, null, destination, "source_visit_not_found");
+			String scope = sourceDay == null ? "현재 일정" : "Day" + sourceDay + " 일정";
+			throw new InvalidProposal(scope + "에서 옮길 방문을 찾지 못했어요. 일정에 표시된 장소명을 알려 주세요.");
+		}
+		if (matches.size() > 1) {
+			ChatFollowUp.logResolution(context, "move", matches, null, destination, "ambiguous_source_visit");
+			String labels = matches.stream().limit(5).map(visit -> TripVisitResolver.visitLabel(trip, visit)).collect(Collectors.joining(", "));
+			throw new InvalidProposal("어느 방문을 옮길까요? " + labels);
+		}
+		var source = matches.getFirst();
+		if (destination.equals(source.visitDate())) {
+			ChatFollowUp.logResolution(context, "move", matches, source.placeId(), destination, "already_on_destination");
+			throw new InvalidProposal(source.name() + "은 이미 Day" + targetDay + " 일정에 있어요. 어느 날로 옮길까요?");
+		}
+
+		ChatFollowUp.logResolution(context, "move", matches, source.placeId(), destination, "target_resolved");
+		var move = new ResolvedMove(source.placeId(), destination);
+		var suggestion = generator.generate(context, question, List.of(), move);
+		var moved = suggestion.visits().stream().filter(visit -> Objects.equals(visit.sourcePlaceId(), move.placeId())).toList();
+		if (moved.size() != 1 || !destination.equals(moved.getFirst().visitDate()) || !suggestion.removedPlaceIds().isEmpty()) {
+			ChatFollowUp.logResolution(context, "move", matches, source.placeId(), destination, "generated_move_mismatch");
+			throw new InvalidProposal(INVALID_PROPOSAL);
+		}
+		var draft = validate(trip, List.of(), new Suggestion(moved, List.of()));
+		String message = source.name() + " 방문을 Day " + targetDay + "로 옮기는 제안을 만들었어요.";
+		return new Result(message, draft);
+	}
+
+	private static LocalDate dateForDay(TripContext trip, int day) {
+		if (day > ChronoUnit.DAYS.between(trip.startDate(), trip.endDate()) + 1) {
+			throw new InvalidProposal("여행 기간에 포함된 일차를 알려 주세요.");
+		}
+		return trip.startDate().plusDays(day - 1L);
+	}
+
 	private Draft generate(ChatContext context, InterpretedQuestion question, List<Attraction> candidates) {
-		var draft = validate(context.trip(), candidates, generator.generate(context, question, candidates));
-		var included = draft.after().stream().map(Visit::name).map(ChatTripProposal::normalizedName)
+		var draft = validate(context.trip(), candidates, generator.generate(context, question, candidates, null));
+		var included = draft.after().stream().map(Visit::name).map(TripVisitResolver::normalizedName)
 			.collect(Collectors.toSet());
-		if (!question.placeNames().stream().map(ChatTripProposal::normalizedName).allMatch(included::contains)) {
+		if (!question.placeNames().stream().map(TripVisitResolver::normalizedName).allMatch(included::contains)) {
 			throw new InvalidProposal("요청한 장소를 모두 넣을 수 있는 일정을 확인하지 못했어요. 방문 날짜나 시간대를 바꿔 주세요.");
 		}
 		return draft;
@@ -89,8 +151,8 @@ class ChatTripProposal {
 
 	private Result retryWithoutCandidate(ChatContext context, InterpretedQuestion question, List<Attraction> candidates,
 		UnavailableCandidate failure) {
-		if (question.placeNames().stream().map(ChatTripProposal::normalizedName)
-			.anyMatch(normalizedName(failure.name)::equals)) {
+		if (question.placeNames().stream().map(TripVisitResolver::normalizedName)
+			.anyMatch(TripVisitResolver.normalizedName(failure.name)::equals)) {
 			return new Result(failure.getMessage() + " 방문 날짜나 시간을 바꿀까요?", null);
 		}
 		var alternatives = candidates.stream().filter(place -> place.getId() != failure.attractionId).toList();
@@ -117,7 +179,7 @@ class ChatTripProposal {
 		for (String name : question.placeNames()) {
 			var criteria = new Criteria(name, question.region(), null, 6, question.parkingRequired(), Ranking.PLACE_NAME);
 			var matches = attractions.findCandidates(criteria).stream()
-				.filter(attraction -> normalizedName(attraction.getName()).equals(normalizedName(name)))
+				.filter(attraction -> TripVisitResolver.normalizedName(attraction.getName()).equals(TripVisitResolver.normalizedName(name)))
 				.toList();
 			if (matches.size() != 1) {
 				throw new InvalidProposal("‘" + name + "’의 위치를 특정하지 못했어요. 지역이나 정식 장소명을 알려 주세요.");
@@ -130,20 +192,23 @@ class ChatTripProposal {
 		return candidates.values().stream().limit(CANDIDATE_LIMIT).toList();
 	}
 
-	private static String normalizedName(String name) {
-		return Normalizer.normalize(name, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
-	}
-
-	private Draft validate(TripContext trip, List<Attraction> candidates, List<SuggestedVisit> suggestions) {
-		if (suggestions.isEmpty() || suggestions.size() > MAX_VISITS) {
+	private Draft validate(TripContext trip, List<Attraction> candidates, Suggestion response) {
+		var suggestions = response.visits();
+		var removedIds = new HashSet<>(response.removedPlaceIds());
+		if ((suggestions.isEmpty() && removedIds.isEmpty()) || suggestions.size() > MAX_VISITS
+			|| removedIds.size() != response.removedPlaceIds().size() || removedIds.size() > MAX_VISITS) {
 			throw new InvalidProposal(INVALID_PROPOSAL);
 		}
 		var existing = trip.visits().stream().map(v -> new Visit(v.placeId(), v.attractionId(), v.name(),
 			v.visitDate(), null, null, v.visitOrder(), v.memo(), null)).toList();
 		var existingById = existing.stream().collect(Collectors.toMap(Visit::sourcePlaceId, Function.identity()));
+		if (!existingById.keySet().containsAll(removedIds)
+			|| suggestions.stream().anyMatch(visit -> removedIds.contains(visit.sourcePlaceId()))) {
+			throw new InvalidProposal(INVALID_PROPOSAL);
+		}
 		var candidateNames = candidates.stream().collect(Collectors.toMap(Attraction::getId, Attraction::getName));
-		var retainedAttractions = suggestions.stream().filter(v -> existingById.containsKey(v.sourcePlaceId()))
-			.map(SuggestedVisit::attractionId).collect(Collectors.toSet());
+		var retainedAttractions = existing.stream().filter(v -> !removedIds.contains(v.sourcePlaceId()))
+			.map(Visit::attractionId).collect(Collectors.toSet());
 		var newAttractions = new HashSet<Long>();
 		var usedSourceIds = new HashSet<Long>();
 		var positions = new HashSet<Position>();
@@ -167,7 +232,19 @@ class ChatTripProposal {
 			after.add(new Visit(suggestion.sourcePlaceId(), suggestion.attractionId(), name, date, suggestion.startTime(),
 				suggestion.endTime(), suggestion.visitOrder(), source == null ? null : source.memo(), suggestion.reason().strip()));
 		}
-		return new Draft(existing, List.copyOf(after));
+		existing.stream().filter(visit -> !usedSourceIds.contains(visit.sourcePlaceId())
+			&& !removedIds.contains(visit.sourcePlaceId())).forEach(after::add);
+		return new Draft(existing, normalizeOrder(after), Set.copyOf(removedIds));
+	}
+
+	private static List<Visit> normalizeOrder(List<Visit> visits) {
+		// The model's positions take precedence on ties. Unspecified visits keep their relative order.
+		visits.sort(Comparator.comparing(Visit::visitDate, Comparator.nullsLast(Comparator.naturalOrder()))
+			.thenComparingInt(Visit::visitOrder));
+		var nextOrders = new HashMap<LocalDate, Integer>();
+		return visits.stream().map(visit -> new Visit(visit.sourcePlaceId(), visit.attractionId(), visit.name(),
+			visit.visitDate(), visit.startTime(), visit.endTime(), nextOrders.merge(visit.visitDate(), 1, Integer::sum),
+			visit.memo(), visit.reason())).toList();
 	}
 
 	private String validateIdentity(SuggestedVisit suggestion, Visit source, Map<Long, String> candidates,
@@ -240,7 +317,11 @@ class ChatTripProposal {
 		}
 	}
 
-	record Draft(List<Visit> before, List<Visit> after) {}
+	record Draft(List<Visit> before, List<Visit> after, Set<Long> removedPlaceIds) {
+		Draft(List<Visit> before, List<Visit> after) {
+			this(before, after, Set.of());
+		}
+	}
 
 	record Result(String message, Draft draft) {}
 

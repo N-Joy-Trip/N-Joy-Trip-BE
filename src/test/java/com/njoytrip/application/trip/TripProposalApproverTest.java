@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -130,6 +131,9 @@ class TripProposalApproverTest {
 		var approved = approve(fixture);
 
 		assertThat(approved.operatingInfoWarning()).contains("박물관", "방문 전에");
+		assertThat(fixturePlaces(fixture)).containsExactlyInAnyOrder(fixture.keptPlaceId(), fixture.removedPlaceId());
+		assertThat(jdbc.sql("select visit_date from trip_place where id=?").param(fixture.removedPlaceId())
+			.query(LocalDate.class).single()).isEqualTo(DAY);
 		assertThat(jdbc.sql("select visit_date from trip_place where id=?").param(fixture.keptPlaceId())
 			.query(LocalDate.class).single()).isEqualTo(DAY.plusDays(1));
 		assertThat(jdbc.sql("select memo from trip_place where id=?").param(fixture.keptPlaceId())
@@ -141,6 +145,17 @@ class TripProposalApproverTest {
 		updateKeptPlaceHours(fixture, "09:00~18:00", "연중무휴");
 		assertThat(approve(fixture)).isEqualTo(approved);
 		assertThat(revision(fixture)).isEqualTo(1);
+	}
+
+	@Test
+	void rejectsAnOlderIncompleteProposalWithoutDeletingVisits() {
+		var fixture = fixture(DAY, true, true, true);
+
+		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
+			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_STALE));
+		assertUnapplied(fixture, 0);
+		assertThat(jdbc.sql("select visit_date from trip_place where id=?").param(fixture.keptPlaceId())
+			.query(LocalDate.class).single()).isEqualTo(DAY);
 	}
 
 	@Test
@@ -213,6 +228,10 @@ class TripProposalApproverTest {
 	}
 
 	private Fixture fixture(LocalDate newVisitDate, boolean moveKeptVisit, boolean dateOnly) {
+		return fixture(newVisitDate, moveKeptVisit, dateOnly, false);
+	}
+
+	private Fixture fixture(LocalDate newVisitDate, boolean moveKeptVisit, boolean dateOnly, boolean legacyOmission) {
 		return tx.execute(status -> {
 			var member = MemberFixture.createMember(MemberFixture.createOAuthIdentity(UUID.randomUUID().toString()));
 			entityManager.persist(member);
@@ -232,12 +251,12 @@ class TripProposalApproverTest {
 			var removed = new Visit(remove.getId(), oldAttraction.getId(), "옛 미술관", DAY, null, null, 2, null, null);
 			var added = new Visit(null, newAttraction.getId(), "새 미술관", newVisitDate, LocalTime.of(11, 0),
 				LocalTime.NOON, 2, null, "전시 관람");
-			var after = moveKeptVisit
-				? List.of(new Visit(keep.getId(), attraction.getId(), "박물관", DAY.plusDays(1), dateOnly ? null : LocalTime.of(10, 0),
-					dateOnly ? null : LocalTime.of(11, 0), 1, "예약 확인", "둘째 날로 이동"))
-				: List.of(kept, added);
+			var moved = new Visit(keep.getId(), attraction.getId(), "박물관", DAY.plusDays(1),
+				dateOnly ? null : LocalTime.of(10, 0), dateOnly ? null : LocalTime.of(11, 0), 1, "예약 확인", "둘째 날로 이동");
+			var other = new Visit(remove.getId(), oldAttraction.getId(), "옛 미술관", DAY, null, null, 1, null, null);
+			var after = moveKeptVisit ? (legacyOmission ? List.of(moved) : List.of(other, moved)) : List.of(kept, added);
 			var proposal = TripProposal.create(trip, List.of(kept, removed), after,
-				id -> entityManager.getReference(Attraction.class, id));
+				moveKeptVisit ? Set.of() : Set.of(remove.getId()), id -> entityManager.getReference(Attraction.class, id));
 			entityManager.persist(proposal);
 			return new Fixture(member.getId(), trip.getId(), proposal.getId(), keep.getId(), remove.getId(), newAttraction.getId());
 		});

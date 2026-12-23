@@ -36,12 +36,16 @@ public class TripProposalPlace extends AbstractEntity {
 	@Column(nullable = false)
 	private boolean proposed;
 
+	@Column(nullable = false)
+	private boolean removalRequested;
+
 	@Embedded
 	private Visit visit;
 
-	TripProposalPlace(TripProposal proposal, boolean proposed, Visit visit, Attraction attraction) {
+	TripProposalPlace(TripProposal proposal, boolean proposed, boolean removalRequested, Visit visit, Attraction attraction) {
 		this.proposal = proposal;
 		this.proposed = proposed;
+		this.removalRequested = removalRequested;
 		this.visit = visit;
 		this.attraction = attraction;
 	}

@@ -1,0 +1,2 @@
+ALTER TABLE chat_message
+    ADD COLUMN memo_answer BOOLEAN NOT NULL DEFAULT FALSE;

@@ -48,7 +48,9 @@ class ChatProposalCompletionTest {
 	void storesPreviewAndLinksMessageWithoutChangingTrip() {
 		var fixture = fixture();
 		int attempt = claimDueMessage(fixture.messageId());
-		var event = completion.complete(contexts.findContext(fixture.messageId()), attempt, fixture.draft()).orElseThrow();
+		var event = completion.complete(contexts.findContext(fixture.messageId()), attempt, fixture.draft(),
+			"미술관을 추가하는 제안을 만들었어요.").orElseThrow();
+		assertThat(event.answer()).contains("미술관을 추가하는 제안", "미리보기");
 
 		assertThat(messages.findById(fixture.messageId()).orElseThrow().getProposalId()).isEqualTo(event.proposalId());
 		var preview = proposals.find(fixture.owner(), fixture.planId(), event.proposalId());
@@ -61,7 +63,7 @@ class ChatProposalCompletionTest {
 			.isInstanceOf(BusinessException.class);
 		assertThatThrownBy(() -> proposals.find(fixture.owner(), fixture.planId() + 1, event.proposalId()))
 			.isInstanceOf(BusinessException.class);
-		assertThat(completion.complete(contexts.findContext(fixture.messageId()), attempt, fixture.draft())).isEmpty();
+		assertThat(completion.complete(contexts.findContext(fixture.messageId()), attempt, fixture.draft(), null)).isEmpty();
 		assertThat(jdbc.sql("select count(*) from trip_proposal where trip_id=?").param(fixture.planId())
 			.query(Integer.class).single()).isOne();
 	}
@@ -73,7 +75,7 @@ class ChatProposalCompletionTest {
 		var context = contexts.findContext(fixture.messageId());
 		jdbc.sql("update trip set revision=revision+1 where id=?").param(fixture.planId()).update();
 
-		var event = completion.complete(context, attempt, fixture.draft()).orElseThrow();
+		var event = completion.complete(context, attempt, fixture.draft(), null).orElseThrow();
 
 		assertThat(event.proposalId()).isNull();
 		assertThat(event.answer()).contains("일정이 바뀌었어요");

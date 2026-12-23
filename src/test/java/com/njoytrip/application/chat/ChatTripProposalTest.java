@@ -3,6 +3,7 @@ package com.njoytrip.application.chat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -10,16 +11,25 @@ import static org.mockito.Mockito.mock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder;
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Criteria;
 import com.njoytrip.application.attraction.provider.AttractionCandidateFinder.Ranking;
 import com.njoytrip.application.attraction.provider.AttractionVisitValidator;
+import com.njoytrip.application.chat.ChatContext.ConversationTurn;
+import com.njoytrip.application.chat.InterpretedQuestion.MoveRequest;
 import com.njoytrip.application.chat.required.TripProposalGenerator;
+import com.njoytrip.application.chat.required.TripProposalGenerator.ResolvedMove;
 import com.njoytrip.application.chat.required.TripProposalGenerator.SuggestedVisit;
+import com.njoytrip.application.chat.required.TripProposalGenerator.Suggestion;
+import com.njoytrip.domain.chat.ChatReplyReference;
+import com.njoytrip.domain.trip.TripProposalPlace.Visit;
 import com.njoytrip.domain.attraction.Attraction;
 import com.njoytrip.domain.attraction.VisitAvailability;
 
@@ -77,7 +87,7 @@ class ChatTripProposalTest {
 		suggest(first, visit(1, DAY, 10, 11, 1, true));
 		assertThat(proposals.propose(context, question).orElseThrow().draft()).isNull();
 		suggest(first, visit(1, DAY, 10, 11, 2, true));
-		assertThat(proposals.propose(context, question).orElseThrow().draft().after()).hasSize(2);
+		assertThat(proposals.propose(context, question).orElseThrow().draft().after()).hasSize(3);
 	}
 
 	@Test
@@ -116,9 +126,9 @@ class ChatTripProposalTest {
 			new TripContext.Visit(20, 2, "도서관", DAY, 1),
 			new TripContext.Visit(21, 3, "공원", nextDay, 1)), 7);
 		var dateOnly = new ChatContext(1, 1, "도서관을 둘째 날로 옮겨줘", List.of(), null, trip);
-		given(generator.generate(eq(dateOnly), eq(question), any())).willReturn(List.of(
+		given(generator.generate(eq(dateOnly), eq(question), any(), isNull())).willReturn(new Suggestion(List.of(
 			new SuggestedVisit(20L, 2, nextDay, null, null, 1, "둘째 날로 이동", false),
-			new SuggestedVisit(21L, 3, nextDay, null, null, 2, "기존 일정 유지", false)));
+			new SuggestedVisit(21L, 3, nextDay, null, null, 2, "기존 일정 유지", false)), List.of()));
 		given(availability.validateDay(2L, nextDay)).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
 
 		var visits = proposals.propose(dateOnly, question).orElseThrow().draft().after();
@@ -132,33 +142,71 @@ class ChatTripProposalTest {
 	}
 
 	@Test
+	void preservesOtherVisitsWhenTheModelOnlyReturnsTheMovedVisit() {
+		var nextDay = DAY.plusDays(1);
+		var trip = new TripContext(1, "서울", DAY, nextDay, List.of(
+			new TripContext.Visit(20, 2, "도서관", DAY, 1),
+			new TripContext.Visit(21, 3, "공원", DAY, 2, "입구 확인"),
+			new TripContext.Visit(22, 4, "식당", DAY, 3),
+			new TripContext.Visit(23, 5, "박물관", nextDay, 1)), 7);
+		var move = new ChatContext(1, 1, "도서관을 둘째 날로 옮겨줘", List.of(), null, trip);
+		var suggested = new SuggestedVisit(20L, 2, nextDay, null, null, 1, "둘째 날로 이동", false);
+		given(generator.generate(eq(move), eq(question), any(), isNull()))
+			.willReturn(new Suggestion(List.of(suggested), List.of()));
+		given(availability.validateDay(2L, nextDay)).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
+
+		var draft = proposals.propose(move, question).orElseThrow().draft();
+
+		assertThat(draft.removedPlaceIds()).isEmpty();
+		assertThat(draft.after().stream().filter(visit -> DAY.equals(visit.visitDate())))
+			.extracting(Visit::sourcePlaceId).containsExactly(21L, 22L);
+		assertThat(draft.after().stream().filter(visit -> nextDay.equals(visit.visitDate())))
+			.extracting(Visit::sourcePlaceId).containsExactly(20L, 23L);
+		assertThat(draft.after()).extracting(Visit::visitOrder).containsExactly(1, 2, 1, 2);
+		assertThat(draft.after().getFirst().memo()).isEqualTo("입구 확인");
+	}
+
+	@Test
+	void onlyRemovesExplicitlyIdentifiedVisits() {
+		given(generator.generate(eq(context), any(), any(), isNull()))
+			.willReturn(new Suggestion(List.of(), List.of(20L)),
+				new Suggestion(List.of(), List.of(99L)));
+
+		var draft = proposals.propose(context, question).orElseThrow().draft();
+
+		assertThat(draft.after()).isEmpty();
+		assertThat(draft.removedPlaceIds()).isEqualTo(Set.of(20L));
+		assertThat(proposals.propose(context, question).orElseThrow().draft()).isNull();
+	}
+
+	@Test
 	void retriesWithAnAlternativeWhenASelectedPlaceHasUnknownHours() {
 		var first = place(1L, "카페 접속");
 		var alternative = place(4L, "다른 카페");
 		given(candidates.findCandidates(any())).willReturn(List.of(first, alternative));
 		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
 		given(availability.validate(eq(4L), any(), any(), any())).willReturn(VisitAvailability.AVAILABLE);
-		given(generator.generate(context, question, List.of(first, alternative)))
-			.willReturn(List.of(visit(1, DAY, 9, 10, 1, false)));
-		given(generator.generate(context, question, List.of(alternative)))
-			.willReturn(List.of(visit(4, DAY, 9, 10, 1, false)));
+		given(generator.generate(context, question, List.of(first, alternative), null))
+			.willReturn(new Suggestion(List.of(visit(1, DAY, 9, 10, 1, false)), List.of()));
+		given(generator.generate(context, question, List.of(alternative), null))
+			.willReturn(new Suggestion(List.of(visit(4, DAY, 9, 10, 1, false)), List.of()));
 
 		assertThat(proposals.propose(context, question).orElseThrow().draft().after())
-			.extracting(item -> item.name()).containsExactly("다른 카페");
+			.extracting(item -> item.name()).containsExactly("다른 카페", "궁");
 	}
 
 	@Test
 	void offersRemainingCandidatesWhenTheRetryCannotBuildADraft() {
 		var first = place(1L, "카페 접속");
-		var second = place(2L, "휴무 카페");
+		var second = place(5L, "휴무 카페");
 		var remaining = place(3L, "다른 카페");
 		given(candidates.findCandidates(any())).willReturn(List.of(first, second, remaining));
 		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
-		given(availability.validate(eq(2L), any(), any(), any())).willReturn(VisitAvailability.CLOSED_DAY);
-		given(generator.generate(context, question, List.of(first, second, remaining)))
-			.willReturn(List.of(visit(1, DAY, 9, 10, 1, false)));
-		given(generator.generate(context, question, List.of(second, remaining)))
-			.willReturn(List.of(visit(2, DAY, 9, 10, 1, false)));
+		given(availability.validate(eq(5L), any(), any(), any())).willReturn(VisitAvailability.CLOSED_DAY);
+		given(generator.generate(context, question, List.of(first, second, remaining), null))
+			.willReturn(new Suggestion(List.of(visit(1, DAY, 9, 10, 1, false)), List.of()));
+		given(generator.generate(context, question, List.of(second, remaining), null))
+			.willReturn(new Suggestion(List.of(visit(5, DAY, 9, 10, 1, false)), List.of()));
 
 		var result = proposals.propose(context, question).orElseThrow();
 		assertThat(result.draft()).isNull();
@@ -175,13 +223,13 @@ class ChatTripProposalTest {
 			.willReturn(List.of(first));
 		given(candidates.findCandidates(named.toCriteria(15).orElseThrow())).willReturn(List.of(alternative));
 		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
-		given(generator.generate(context, named, List.of(first, alternative)))
-			.willReturn(List.of(visit(1, DAY, 9, 10, 1, false)));
+		given(generator.generate(context, named, List.of(first, alternative), null))
+			.willReturn(new Suggestion(List.of(visit(1, DAY, 9, 10, 1, false)), List.of()));
 
 		var result = proposals.propose(context, named).orElseThrow();
 		assertThat(result.draft()).isNull();
 		assertThat(result.message()).contains("카페 접속", "바꿀까요?").doesNotContain("다른 카페");
-		then(generator).should().generate(context, named, List.of(first, alternative));
+		then(generator).should().generate(context, named, List.of(first, alternative), null);
 		then(generator).shouldHaveNoMoreInteractions();
 	}
 
@@ -198,8 +246,8 @@ class ChatTripProposalTest {
 		given(availability.validate(eq(21L), any(), any(), any())).willReturn(VisitAvailability.AVAILABLE);
 		given(availability.validate(eq(22L), any(), any(), any())).willReturn(VisitAvailability.AVAILABLE);
 		var existing = new SuggestedVisit(20L, 2, DAY, null, null, 1, "기존 일정 유지", false);
-		given(generator.generate(context, exact, List.of(station, park)))
-			.willReturn(List.of(existing, visit(21, DAY, 10, 11, 2, false), visit(22, DAY, 11, 12, 3, false)));
+		given(generator.generate(context, exact, List.of(station, park), null))
+			.willReturn(new Suggestion(List.of(existing, visit(21, DAY, 10, 11, 2, false), visit(22, DAY, 11, 12, 3, false)), List.of()));
 
 		var draft = proposals.propose(context, exact).orElseThrow().draft();
 
@@ -221,6 +269,223 @@ class ChatTripProposalTest {
 		then(generator).shouldHaveNoInteractions();
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"곱창골목", "곱창골묵", "곱창골모", "곱창골모목"})
+	void matchesAnAbbreviatedOrMisspelledNameWithinTheSourceDay(String name) {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(1), List.of(
+			new TripContext.Visit(20, 2, "안지랑 곱창골목", DAY, 1),
+			new TripContext.Visit(21, 2, "안지랑 곱창골목", DAY.plusDays(1), 1),
+			new TripContext.Visit(22, 3, "백련사", DAY, 2)), 7);
+		var request = new ChatContext(1, 1, name + "을 둘째 날로 옮겨줘", List.of(), null, trip);
+		var interpreted = moveQuestion(name, null);
+		var resolved = new ResolvedMove(20, DAY.plusDays(1));
+		given(generator.generate(request, interpreted, List.of(), resolved)).willReturn(new Suggestion(List.of(
+			new SuggestedVisit(20L, 2, DAY.plusDays(1), null, null, 1, "이동", false),
+			new SuggestedVisit(22L, 3, DAY.plusDays(1), null, null, 2, "무관한 방문", false)), List.of()));
+		given(availability.validateDay(2L, DAY.plusDays(1))).willReturn(VisitAvailability.AVAILABLE);
+
+		var draft = proposals.propose(request, interpreted).orElseThrow().draft();
+
+		assertThat(draft.after()).extracting(Visit::sourcePlaceId).containsExactly(22L, 20L, 21L);
+		assertThat(draft.after().getFirst().visitDate()).isEqualTo(DAY);
+		assertThat(draft.after().get(1).visitDate()).isEqualTo(DAY.plusDays(1));
+		then(candidates).shouldHaveNoInteractions();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"곱창골목", "곱창골묵"})
+	void namesBothMatchingVisitsWhenTheSourceDayIsAmbiguous(String name) {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(1), List.of(
+			new TripContext.Visit(20, 2, "안지랑 곱창골목", DAY, 1),
+			new TripContext.Visit(21, 3, "서문 곱창골목", DAY, 2)));
+		var request = new ChatContext(1, 1, name + "을 옮겨줘", List.of(), null, trip);
+
+		var result = proposals.propose(request, moveQuestion(name, null)).orElseThrow();
+
+		assertThat(result.draft()).isNull();
+		assertThat(result.message()).contains("Day1 1번째 안지랑 곱창골목", "Day1 2번째 서문 곱창골목");
+		then(generator).shouldHaveNoInteractions();
+		then(candidates).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void resolvesARepeatedVisitByTheDayAndOrderTheUserConfirms() {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(1), List.of(
+			new TripContext.Visit(20, 2, "안지랑 곱창골목", DAY, 1),
+			new TripContext.Visit(21, 2, "안지랑 곱창골목", DAY, 2)));
+		var request = new ChatContext(1, 1, "Day1의 두 번째 방문을 옮겨줘",
+			List.of(new ConversationTurn("곱창골목을 둘째 날로 옮겨줘", "어느 방문을 옮길까요?")), null, trip);
+		var interpreted = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, null, null, 2, false,
+			List.of(), List.of(), false, null, null, List.of(), new MoveRequest(1, null, null, 2));
+		var resolved = new ResolvedMove(21, DAY.plusDays(1));
+		given(generator.generate(request, interpreted, List.of(), resolved)).willReturn(new Suggestion(List.of(
+			new SuggestedVisit(21L, 2, DAY.plusDays(1), null, null, 1, "이동", false)), List.of()));
+		given(availability.validateDay(2L, DAY.plusDays(1))).willReturn(VisitAvailability.AVAILABLE);
+
+		var draft = proposals.propose(request, interpreted).orElseThrow().draft();
+
+		assertThat(draft.after().getFirst().sourcePlaceId()).isEqualTo(20L);
+		assertThat(draft.after().getFirst().visitDate()).isEqualTo(DAY);
+		assertThat(draft.after().getLast().sourcePlaceId()).isEqualTo(21L);
+		assertThat(draft.after().getLast().visitDate()).isEqualTo(DAY.plusDays(1));
+	}
+
+	@Test
+	void resolvesTheEarlierConversationReferenceToAVisitOnTheSourceDay() {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(1), List.of(
+			new TripContext.Visit(20, 2, "안지랑 곱창골목", DAY, 1),
+			new TripContext.Visit(21, 3, "백련사", DAY, 2)));
+		var request = new ChatContext(1, 1, "아까 추천한 곳을 둘째 날로 옮겨줘",
+			List.of(new ConversationTurn("어디서 식사하지?", "안지랑 곱창골목을 추천해요."),
+				new ConversationTurn("공원도 있어?", "근처 공원이 있어요.")), null, trip);
+		var interpreted = moveQuestion(null, "안지랑 곱창골목");
+		var resolved = new ResolvedMove(20, DAY.plusDays(1));
+		given(generator.generate(request, interpreted, List.of(), resolved)).willReturn(new Suggestion(List.of(
+			new SuggestedVisit(20L, 2, DAY.plusDays(1), null, null, 1, "이동", false)), List.of()));
+		given(availability.validateDay(2L, DAY.plusDays(1))).willReturn(VisitAvailability.AVAILABLE);
+
+		var draft = proposals.propose(request, interpreted).orElseThrow().draft();
+
+		assertThat(draft.after().getLast().sourcePlaceId()).isEqualTo(20L);
+		then(candidates).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void doesNotMoveAVisitOnlyMentionedOnAnotherDay() {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(1), List.of(
+			new TripContext.Visit(20, 2, "안지랑 곱창골목", DAY.plusDays(1), 1)));
+		var request = new ChatContext(1, 1, "아까 말한 곳을 둘째 날로 옮겨줘",
+			List.of(new ConversationTurn("어디서 식사하지?", "안지랑 곱창골목을 추천해요.")), null, trip);
+
+		var result = proposals.propose(request, moveQuestion(null, "안지랑 곱창골목")).orElseThrow();
+
+		assertThat(result.draft()).isNull();
+		assertThat(result.message()).contains("Day1 일정", "찾지 못했어요");
+		then(generator).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void rejectsAGeneratedMoveToAnUnrequestedDate() {
+		var interpreted = moveQuestion("궁", null);
+		given(generator.generate(context, interpreted, List.of(), new ResolvedMove(20, DAY.plusDays(1))))
+			.willReturn(new Suggestion(List.of(new SuggestedVisit(20L, 2, DAY, null, null, 1, "이동", false)), List.of()));
+
+		assertThat(proposals.propose(context, interpreted).orElseThrow().draft()).isNull();
+	}
+
+	@Test
+	void asksForTheDestinationWhenItIsMissingAndRejectsDaysOutsideTheTrip() {
+		var move = new MoveRequest(1, "궁", null, null);
+
+		assertThat(proposals.propose(context, moveQuestionForDay(null, move)).orElseThrow().message()).contains("몇 일차");
+		assertThat(proposals.propose(context, moveQuestionForDay(3, move)).orElseThrow().message()).contains("여행 기간");
+		assertThat(proposals.propose(context, moveQuestionForDay(1, move)).orElseThrow().message()).contains("이미 Day1");
+		then(generator).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void listsAmbiguousPlacesFromTheLatestConversationWithoutMovingEitherVisit() {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(1), List.of(
+			new TripContext.Visit(20, 2, "안지랑 곱창골목", null, 1),
+			new TripContext.Visit(21, 3, "백련사", DAY, 1)));
+		var request = new ChatContext(1, 1, "아까 말한 곳을 둘째 날로 옮겨줘",
+			List.of(new ConversationTurn("어디에 가지?", "안지랑 곱창골목과 백련사를 추천해요.")), null, trip);
+		var interpreted = moveQuestionForDay(2, new MoveRequest(null, null, null, null));
+
+		var result = proposals.propose(request, interpreted).orElseThrow();
+
+		assertThat(result.draft()).isNull();
+		assertThat(result.message()).contains("날짜 미지정", "백련사", "어느 방문");
+		then(generator).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void resolvesAPlaceMentionedInTheConversationSummary() {
+		var request = new ChatContext(1, 1, "아까 말한 곳을 둘째 날로 옮겨줘",
+			List.of(), "첫째 날에 궁을 방문하기로 했어요.", context.trip());
+		var interpreted = moveQuestion(null, null);
+		given(generator.generate(request, interpreted, List.of(), new ResolvedMove(20, DAY.plusDays(1))))
+			.willReturn(new Suggestion(List.of(new SuggestedVisit(20L, 2, DAY.plusDays(1), null, null, 1, "이동", false)), List.of()));
+		given(availability.validateDay(2L, DAY.plusDays(1))).willReturn(VisitAvailability.AVAILABLE);
+
+		assertThat(proposals.propose(request, interpreted).orElseThrow().draft().after()).singleElement()
+			.satisfies(visit -> assertThat(visit.sourcePlaceId()).isEqualTo(20L));
+	}
+
+	@Test
+	void requiresAContextualNameToActuallyAppearInTheConversation() {
+		var interpreted = moveQuestion(null, "궁");
+
+		var result = proposals.propose(context, interpreted).orElseThrow();
+
+		assertThat(result.draft()).isNull();
+		then(generator).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void rejectsAProposalThatRemovesAnyVisitDuringAMove() {
+		var interpreted = moveQuestion("궁", null);
+		var moved = new SuggestedVisit(20L, 2, DAY.plusDays(1), null, null, 1, "이동", false);
+		given(generator.generate(context, interpreted, List.of(), new ResolvedMove(20, DAY.plusDays(1))))
+			.willReturn(new Suggestion(List.of(moved), List.of(20L)),
+				new Suggestion(List.of(), List.of()));
+
+		assertThat(proposals.propose(context, interpreted).orElseThrow().draft()).isNull();
+		assertThat(proposals.propose(context, interpreted).orElseThrow().draft()).isNull();
+	}
+
+	@Test
+	void movesThePreviouslyShownVisitToTheDayExplicitlyGivenInTheFollowUp() {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(2), List.of(
+			new TripContext.Visit(20, 2, "백련사", DAY.plusDays(1), 1),
+			new TripContext.Visit(21, 3, "도시숲", DAY, 1)), 7);
+		var reference = new ChatReplyReference(2,
+			ChatReplyReference.Scope.VISIT,
+			List.of(new ChatReplyReference.Place(20L, 2, 2, 1, "백련사")));
+		var request = new ChatContext(2, 1, "이거 day3으로 옮기자", List.of(), null, trip,
+			new ChatContext.PreviousReply(1, reference));
+		var interpreted = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, null, null, null, false,
+			List.of(), List.of(), false, null, null, List.of(), new MoveRequest(null, null, "이거", null));
+		given(generator.generate(request, interpreted, List.of(), new ResolvedMove(20, DAY.plusDays(2))))
+			.willReturn(new Suggestion(List.of(new SuggestedVisit(20L, 2, DAY.plusDays(2), null, null, 2, "이동", false)), List.of()));
+		given(availability.validateDay(2L, DAY.plusDays(2))).willReturn(VisitAvailability.AVAILABLE);
+
+		var draft = proposals.propose(request, interpreted).orElseThrow().draft();
+
+		assertThat(draft.after()).extracting(Visit::sourcePlaceId).containsExactly(21L, 20L);
+		assertThat(draft.after().getLast().visitDate()).isEqualTo(DAY.plusDays(2));
+		then(candidates).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void movesTheVisitSelectedBySourceDayAndOrderEvenWhenTheModelOmitsTheMoveFields() {
+		var trip = new TripContext(1, "대구", DAY, DAY.plusDays(2), List.of(
+			new TripContext.Visit(20, 2, "이월드 눈썰매장", DAY.plusDays(2), 1),
+			new TripContext.Visit(21, 3, "도시숲", DAY, 1),
+			new TripContext.Visit(22, 4, "백련사", DAY.plusDays(2), 2)));
+		var request = new ChatContext(2, 1, "day3의 첫번째 방문이 어딘지 확인해보고 이걸 day1으로 옮기자", List.of(), null, trip);
+		var interpreted = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, null, null, null, false,
+			List.of(), List.of(), true, "장소명을 알려 주세요.");
+		given(generator.generate(request, interpreted, List.of(), new ResolvedMove(20, DAY)))
+			.willReturn(new Suggestion(List.of(new SuggestedVisit(20L, 2, DAY, null, null, 2, "이동", false)), List.of()));
+		given(availability.validateDay(2L, DAY)).willReturn(VisitAvailability.AVAILABLE);
+
+		var draft = proposals.propose(request, interpreted).orElseThrow().draft();
+
+		assertThat(draft.after()).extracting(Visit::sourcePlaceId).containsExactly(21L, 20L, 22L);
+		assertThat(draft.after().get(1).visitDate()).isEqualTo(DAY);
+		assertThat(draft.after().getLast().visitDate()).isEqualTo(DAY.plusDays(2));
+	}
+
+	private InterpretedQuestion moveQuestionForDay(Integer destination, MoveRequest move) {
+		return new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, null, null, destination, false,
+			List.of(), List.of(), false, null, null, List.of(), move);
+	}
+
+	private InterpretedQuestion moveQuestion(String placeReference, String contextPlaceReference) {
+		return moveQuestionForDay(2, new MoveRequest(1, placeReference, contextPlaceReference, null));
+	}
+
 	private InterpretedQuestion namedQuestion() {
 		return new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, "경주", null, null, false,
 			List.of(), List.of(), false, null, Ranking.PLACE_NAME, List.of("동방역", "물너울공원"));
@@ -234,7 +499,7 @@ class ChatTripProposalTest {
 	}
 
 	private void suggest(SuggestedVisit... visits) {
-		given(generator.generate(eq(context), any(), any())).willReturn(List.of(visits));
+		given(generator.generate(eq(context), any(), any(), isNull())).willReturn(new Suggestion(List.of(visits), List.of()));
 	}
 
 	private SuggestedVisit visit(long attractionId, LocalDate date, int start, int end, int order, boolean revisit) {

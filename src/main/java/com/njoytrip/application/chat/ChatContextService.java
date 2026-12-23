@@ -2,6 +2,11 @@ package com.njoytrip.application.chat;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
+
+import com.njoytrip.application.chat.ChatContext.PreviousReply;
+import com.njoytrip.domain.chat.ChatReplyReference;
+import com.njoytrip.domain.chat.ChatReplyReference.Place;
+import com.njoytrip.domain.chat.ChatReplyReference.Scope;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,11 +42,21 @@ public class ChatContextService implements ChatContextFinder {
 				messageId - 1, Pageable.unpaged())
 			: work.findRecentCompleted(roomId, messageId, PageRequest.of(0, ChatSummaryService.RECENT_TURNS)).reversed())
 			.stream()
-			.map(m -> new ChatContext.ConversationTurn(m.getQuestion(), m.getAnswer()))
+			.map(m -> new ChatContext.ConversationTurn(m.getQuestion(), m.getAnswerForContext()))
 			.toList();
 		var schedule = new TripContext(trip.getId(), trip.getTitle(), trip.getStartDate(), trip.getEndDate(),
 			work.findVisits(trip.getId()), trip.getRevision());
+		var previousReply = work.findRecentRepliesWithPlaces(roomId, messageId, PageRequest.of(0, 1)).stream()
+			.findFirst().map(reply -> {
+				var reference = reply.getReplyReference();
+				if (reference == null) {
+					var places = reply.getRecommendations().stream()
+						.map(place -> new Place(null, place.attractionId(), null, null, place.name())).toList();
+					reference = new ChatReplyReference(null, Scope.PLACES, places);
+				}
+				return new PreviousReply(reply.getId(), reference);
+			}).orElse(null);
 		return new ChatContext(messageId, roomId, message.getQuestion(), history,
-			summary.map(ChatSummary::getSummary).orElse(null), schedule);
+			summary.map(ChatSummary::getSummary).orElse(null), schedule, previousReply);
 	}
 }

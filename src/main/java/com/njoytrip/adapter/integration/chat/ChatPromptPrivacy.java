@@ -5,6 +5,9 @@ import java.util.regex.Pattern;
 
 import com.njoytrip.application.chat.ChatContext;
 import com.njoytrip.application.chat.ChatContext.ConversationTurn;
+import com.njoytrip.application.chat.ChatContext.PreviousReply;
+import com.njoytrip.domain.chat.ChatReplyReference;
+import com.njoytrip.domain.chat.ChatReplyReference.Place;
 import com.njoytrip.application.chat.TripContext;
 
 final class ChatPromptPrivacy {
@@ -25,7 +28,17 @@ final class ChatPromptPrivacy {
 		var schedule = new TripContext(trip.planId(), redact(trip.title()), trip.startDate(), trip.endDate(),
 			trip.visits(), trip.revision());
 		return new ChatContext(context.messageId(), context.roomId(), redact(context.question()),
-			turns(context.history()), redact(context.summary()), schedule);
+			turns(context.history()), redact(context.summary()), schedule, previousReply(context.previousReply()));
+	}
+
+	private static PreviousReply previousReply(PreviousReply previous) {
+		if (previous == null) {
+			return null;
+		}
+		var reference = previous.reference();
+		var places = reference.places().stream().map(place -> new Place(place.visitId(), place.attractionId(),
+			place.day(), place.visitOrder(), redact(place.name()))).toList();
+		return new PreviousReply(previous.messageId(), new ChatReplyReference(reference.day(), reference.scope(), places));
 	}
 
 	static List<ConversationTurn> turns(List<ConversationTurn> turns) {

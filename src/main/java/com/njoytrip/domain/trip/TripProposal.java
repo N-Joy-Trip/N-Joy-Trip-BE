@@ -3,6 +3,7 @@ package com.njoytrip.domain.trip;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.LongFunction;
 
 import com.njoytrip.domain.attraction.Attraction;
@@ -54,12 +55,20 @@ public class TripProposal extends AbstractEntity {
 	private List<TripProposalPlace> places = new ArrayList<>();
 
 	public static TripProposal create(Trip trip, List<TripProposalPlace.Visit> before, List<TripProposalPlace.Visit> after, LongFunction<Attraction> attractionReference) {
+		return create(trip, before, after, Set.of(), attractionReference);
+	}
+
+	public static TripProposal create(Trip trip, List<TripProposalPlace.Visit> before, List<TripProposalPlace.Visit> after,
+		Set<Long> removedPlaceIds, LongFunction<Attraction> attractionReference) {
 		var proposal = new TripProposal();
 		proposal.trip = trip;
 		proposal.baseRevision = trip.getRevision();
 		proposal.status = Status.PENDING_APPROVAL;
-		before.forEach(visit -> proposal.places.add(new TripProposalPlace(proposal, false, visit, attractionReference.apply(visit.attractionId()))));
-		after.forEach(visit -> proposal.places.add(new TripProposalPlace(proposal, true, visit, attractionReference.apply(visit.attractionId()))));
+		before.forEach(visit -> proposal.places.add(new TripProposalPlace(proposal, false,
+			visit.sourcePlaceId() != null && removedPlaceIds.contains(visit.sourcePlaceId()),
+			visit, attractionReference.apply(visit.attractionId()))));
+		after.forEach(visit -> proposal.places.add(new TripProposalPlace(proposal, true, false, visit,
+			attractionReference.apply(visit.attractionId()))));
 		return proposal;
 	}
 

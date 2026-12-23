@@ -73,6 +73,14 @@ class ChatQuestionInterpreterImplTest {
 	}
 
 	@Test
+	void ignoresPlaceNamesForARecommendation() {
+		server.completion(RESULT.replace("\"placeNames\":[]", "\"placeNames\":[\"해맞이 공원\",\"이월드\"]"));
+		assertThat(interpreter.interpret(CONTEXT).placeNames()).isEmpty();
+		assertThat(server.request().path("messages").path(0).path("content").asString())
+			.contains("후보나 아이디어 문의", "두 장소는 검색 기준");
+	}
+
+	@Test
 	void asksOnlyForMissingInformationWithoutSearch() {
 		var question = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, null, "속초", null, null, false,
 			List.of(), List.of(), true, "며칠 차 일정을 바꿀까요?");

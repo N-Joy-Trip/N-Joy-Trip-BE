@@ -92,6 +92,100 @@ class ChatTripProposalTest {
 	}
 
 	@Test
+	void allowsAnExistingVisitToMoveToAnotherDateWithUnconfirmedHours() {
+		var nextDay = DAY.plusDays(1);
+		suggest(new SuggestedVisit(20L, 2, nextDay, LocalTime.of(10, 0), LocalTime.of(11, 0), 1,
+			"둘째 날로 이동", false));
+		given(availability.validate(eq(2L), eq(nextDay), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
+
+		var result = proposals.propose(context, question).orElseThrow();
+		assertThat(result.draft().after()).singleElement().satisfies(visit -> {
+			assertThat(visit.visitDate()).isEqualTo(nextDay);
+			assertThat(visit.sourcePlaceId()).isEqualTo(20L);
+			assertThat(visit.memo()).isEqualTo("예약 확인");
+		});
+
+		given(availability.validate(eq(2L), eq(nextDay), any(), any())).willReturn(VisitAvailability.CLOSED_DAY);
+		assertThat(proposals.propose(context, question).orElseThrow().draft()).isNull();
+	}
+
+	@Test
+	void acceptsDateOnlyMoveAndLeavesTheOtherReorderedVisitUntimed() {
+		var nextDay = DAY.plusDays(1);
+		var trip = new TripContext(1, "서울", DAY, nextDay, List.of(
+			new TripContext.Visit(20, 2, "도서관", DAY, 1),
+			new TripContext.Visit(21, 3, "공원", nextDay, 1)), 7);
+		var dateOnly = new ChatContext(1, 1, "도서관을 둘째 날로 옮겨줘", List.of(), null, trip);
+		given(generator.generate(eq(dateOnly), eq(question), any())).willReturn(List.of(
+			new SuggestedVisit(20L, 2, nextDay, null, null, 1, "둘째 날로 이동", false),
+			new SuggestedVisit(21L, 3, nextDay, null, null, 2, "기존 일정 유지", false)));
+		given(availability.validateDay(2L, nextDay)).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
+
+		var visits = proposals.propose(dateOnly, question).orElseThrow().draft().after();
+		assertThat(visits).extracting(visit -> visit.sourcePlaceId()).containsExactly(20L, 21L);
+		assertThat(visits).allSatisfy(visit -> {
+			assertThat(visit.startTime()).isNull();
+			assertThat(visit.endTime()).isNull();
+		});
+		then(availability).should().validateDay(2L, nextDay);
+		then(availability).shouldHaveNoMoreInteractions();
+	}
+
+	@Test
+	void retriesWithAnAlternativeWhenASelectedPlaceHasUnknownHours() {
+		var first = place(1L, "카페 접속");
+		var alternative = place(4L, "다른 카페");
+		given(candidates.findCandidates(any())).willReturn(List.of(first, alternative));
+		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
+		given(availability.validate(eq(4L), any(), any(), any())).willReturn(VisitAvailability.AVAILABLE);
+		given(generator.generate(context, question, List.of(first, alternative)))
+			.willReturn(List.of(visit(1, DAY, 9, 10, 1, false)));
+		given(generator.generate(context, question, List.of(alternative)))
+			.willReturn(List.of(visit(4, DAY, 9, 10, 1, false)));
+
+		assertThat(proposals.propose(context, question).orElseThrow().draft().after())
+			.extracting(item -> item.name()).containsExactly("다른 카페");
+	}
+
+	@Test
+	void offersRemainingCandidatesWhenTheRetryCannotBuildADraft() {
+		var first = place(1L, "카페 접속");
+		var second = place(2L, "휴무 카페");
+		var remaining = place(3L, "다른 카페");
+		given(candidates.findCandidates(any())).willReturn(List.of(first, second, remaining));
+		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
+		given(availability.validate(eq(2L), any(), any(), any())).willReturn(VisitAvailability.CLOSED_DAY);
+		given(generator.generate(context, question, List.of(first, second, remaining)))
+			.willReturn(List.of(visit(1, DAY, 9, 10, 1, false)));
+		given(generator.generate(context, question, List.of(second, remaining)))
+			.willReturn(List.of(visit(2, DAY, 9, 10, 1, false)));
+
+		var result = proposals.propose(context, question).orElseThrow();
+		assertThat(result.draft()).isNull();
+		assertThat(result.message()).contains("다른 카페", "일정에는 반영하지 않았어요").doesNotContain("휴무 카페");
+	}
+
+	@Test
+	void asksInsteadOfReplacingAPlaceTheUserSpecified() {
+		var named = new InterpretedQuestion(ChatIntent.MODIFY_ITINERARY, "카페", "경주", null, null, false,
+			List.of(), List.of(), false, null, Ranking.PLACE_NAME, List.of("카페 접속"));
+		var first = place(1L, "카페 접속");
+		var alternative = place(4L, "다른 카페");
+		given(candidates.findCandidates(new Criteria("카페 접속", "경주", null, 6, false, Ranking.PLACE_NAME)))
+			.willReturn(List.of(first));
+		given(candidates.findCandidates(named.toCriteria(15).orElseThrow())).willReturn(List.of(alternative));
+		given(availability.validate(eq(1L), any(), any(), any())).willReturn(VisitAvailability.NEEDS_CONFIRMATION);
+		given(generator.generate(context, named, List.of(first, alternative)))
+			.willReturn(List.of(visit(1, DAY, 9, 10, 1, false)));
+
+		var result = proposals.propose(context, named).orElseThrow();
+		assertThat(result.draft()).isNull();
+		assertThat(result.message()).contains("카페 접속", "바꿀까요?").doesNotContain("다른 카페");
+		then(generator).should().generate(context, named, List.of(first, alternative));
+		then(generator).shouldHaveNoMoreInteractions();
+	}
+
+	@Test
 	void resolvesEachPreviouslyRecommendedPlaceAndProducesAnApprovableDraft() {
 		var exact = namedQuestion();
 		var station = place(21L, "동방역");

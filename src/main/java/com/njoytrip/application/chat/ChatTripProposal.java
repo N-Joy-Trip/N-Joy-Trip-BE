@@ -67,16 +67,49 @@ class ChatTripProposal {
 			if (candidates.isEmpty() && trip.visits().isEmpty()) {
 				return Optional.of(new Result("조건에 맞는 관광지를 찾지 못했어요. 지역이나 유형을 바꿔 주세요.", null));
 			}
-			var draft = validate(trip, candidates, generator.generate(context, question, candidates));
-			var included = draft.after().stream().map(Visit::name).map(ChatTripProposal::normalizedName)
-				.collect(Collectors.toSet());
-			if (!question.placeNames().stream().map(ChatTripProposal::normalizedName).allMatch(included::contains)) {
-				throw new InvalidProposal("요청한 장소를 모두 넣을 수 있는 일정을 확인하지 못했어요. 방문 날짜나 시간대를 바꿔 주세요.");
+			try {
+				return Optional.of(new Result(null, generate(context, question, candidates)));
+			} catch (UnavailableCandidate failure) {
+				return Optional.of(retryWithoutCandidate(context, question, candidates, failure));
 			}
-			return Optional.of(new Result(null, draft));
 		} catch (InvalidProposal exception) {
 			return Optional.of(new Result(exception.getMessage(), null));
 		}
+	}
+
+	private Draft generate(ChatContext context, InterpretedQuestion question, List<Attraction> candidates) {
+		var draft = validate(context.trip(), candidates, generator.generate(context, question, candidates));
+		var included = draft.after().stream().map(Visit::name).map(ChatTripProposal::normalizedName)
+			.collect(Collectors.toSet());
+		if (!question.placeNames().stream().map(ChatTripProposal::normalizedName).allMatch(included::contains)) {
+			throw new InvalidProposal("요청한 장소를 모두 넣을 수 있는 일정을 확인하지 못했어요. 방문 날짜나 시간대를 바꿔 주세요.");
+		}
+		return draft;
+	}
+
+	private Result retryWithoutCandidate(ChatContext context, InterpretedQuestion question, List<Attraction> candidates,
+		UnavailableCandidate failure) {
+		if (question.placeNames().stream().map(ChatTripProposal::normalizedName)
+			.anyMatch(normalizedName(failure.name)::equals)) {
+			return new Result(failure.getMessage() + " 방문 날짜나 시간을 바꿀까요?", null);
+		}
+		var alternatives = candidates.stream().filter(place -> place.getId() != failure.attractionId).toList();
+		if (!alternatives.isEmpty()) {
+			try {
+				var draft = generate(context, question, alternatives);
+				if (draft.after().stream().anyMatch(visit -> visit.sourcePlaceId() == null)) {
+					return new Result(null, draft);
+				}
+			} catch (UnavailableCandidate otherFailure) {
+				alternatives = alternatives.stream().filter(place -> place.getId() != otherFailure.attractionId).toList();
+			} catch (InvalidProposal invalid) {
+				// Search candidates can still be shown without confirming a visit.
+			}
+		}
+		String names = alternatives.stream().map(Attraction::getName).distinct().limit(3).collect(Collectors.joining(", "));
+		String next = names.isEmpty() ? " 남은 후보가 없어요. 날짜나 지역을 바꿔 찾아볼까요?"
+			: " 다른 후보는 " + names + "이에요. 운영정보 확인이 필요하며, 일정에는 반영하지 않았어요.";
+		return new Result(failure.getMessage() + next, null);
 	}
 
 	private List<Attraction> candidates(InterpretedQuestion question) {
@@ -161,34 +194,50 @@ class ChatTripProposal {
 		var date = suggestion.visitDate();
 		var start = suggestion.startTime();
 		var end = suggestion.endTime();
-		boolean unchanged = source != null && Objects.equals(source.visitDate(), date)
-			&& source.visitOrder() == suggestion.visitOrder() && start == null && end == null;
+		boolean untimed = start == null && end == null;
+		boolean sameDate = source != null && Objects.equals(source.visitDate(), date);
+		boolean movedToDifferentDay = source != null && !sameDate;
+		boolean existingUntimedVisitOnSameDate = sameDate && untimed;
 		if (date == null || date.isBefore(trip.startDate()) || date.isAfter(trip.endDate())) {
-			if (date == null && unchanged) {
+			if (date == null && existingUntimedVisitOnSameDate) {
 				return;
 			}
 			throw new InvalidProposal(INVALID_PROPOSAL);
 		}
-		if (unchanged) {
+		if (existingUntimedVisitOnSameDate) {
 			return;
 		}
 		var previous = previousEnd.get(date);
-		if (start == null || end == null || !start.isBefore(end) || (previous != null && start.isBefore(previous))) {
+		boolean dateOnlyMove = movedToDifferentDay && untimed;
+		if (!dateOnlyMove && (start == null || end == null || !start.isBefore(end)
+			|| (previous != null && start.isBefore(previous)))) {
 			throw new InvalidProposal(INVALID_PROPOSAL);
 		}
 		VisitAvailability result;
 		try {
-			result = availability.validate(suggestion.attractionId(), date, start, end);
+			result = dateOnlyMove ? availability.validateDay(suggestion.attractionId(), date)
+				: availability.validate(suggestion.attractionId(), date, start, end);
 		} catch (BusinessException exception) {
 			throw new InvalidProposal(INVALID_PROPOSAL);
 		}
-		if (result == VisitAvailability.NEEDS_CONFIRMATION) {
-			throw new InvalidProposal(name + "의 운영정보를 확인해야 해요. 다른 장소나 조건으로 다시 요청해 주세요.");
+		boolean allowUnconfirmedMove = result == VisitAvailability.NEEDS_CONFIRMATION && movedToDifferentDay;
+		if (result == VisitAvailability.NEEDS_CONFIRMATION && !allowUnconfirmedMove) {
+			String message = name + "의 운영정보를 확인해야 해요.";
+			if (source == null) {
+				throw new UnavailableCandidate(suggestion.attractionId(), name, message);
+			}
+			throw new InvalidProposal(message + " 방문 날짜나 시간을 바꿔 주세요.");
 		}
-		if (!result.canSchedule()) {
-			throw new InvalidProposal(name + "에 해당 시간에 방문할 수 없어요. 시간을 바꿔 다시 요청해 주세요.");
+		if (!result.canSchedule() && !allowUnconfirmedMove) {
+			String message = name + "에 해당 시간에 방문할 수 없어요.";
+			if (source == null) {
+				throw new UnavailableCandidate(suggestion.attractionId(), name, message);
+			}
+			throw new InvalidProposal(message + " 시간을 바꿔 다시 요청해 주세요.");
 		}
-		previousEnd.put(date, end);
+		if (!dateOnlyMove) {
+			previousEnd.put(date, end);
+		}
 	}
 
 	record Draft(List<Visit> before, List<Visit> after) {}
@@ -197,7 +246,18 @@ class ChatTripProposal {
 
 	private record Position(LocalDate date, int order) {}
 
-	private static final class InvalidProposal extends RuntimeException {
+	private static final class UnavailableCandidate extends InvalidProposal {
+		private final long attractionId;
+		private final String name;
+
+		private UnavailableCandidate(long attractionId, String name, String message) {
+			super(message);
+			this.attractionId = attractionId;
+			this.name = name;
+		}
+	}
+
+	private static class InvalidProposal extends RuntimeException {
 		private InvalidProposal(String message) {
 			super(message);
 		}

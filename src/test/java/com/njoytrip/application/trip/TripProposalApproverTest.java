@@ -123,6 +123,64 @@ class TripProposalApproverTest {
 	}
 
 	@Test
+	void movesExistingVisitWithUnknownHoursAndKeepsTheWarningForReplay() {
+		var fixture = fixture(DAY, true, true);
+		updateKeptPlaceHours(fixture, null, "연중무휴");
+
+		var approved = approve(fixture);
+
+		assertThat(approved.operatingInfoWarning()).contains("박물관", "방문 전에");
+		assertThat(jdbc.sql("select visit_date from trip_place where id=?").param(fixture.keptPlaceId())
+			.query(LocalDate.class).single()).isEqualTo(DAY.plusDays(1));
+		assertThat(jdbc.sql("select memo from trip_place where id=?").param(fixture.keptPlaceId())
+			.query(String.class).single()).isEqualTo("예약 확인");
+		assertThat(revision(fixture)).isEqualTo(1);
+		assertThat(proposals.find(fixture.owner(), fixture.planId(), fixture.proposalId()).operatingInfoWarning())
+			.isEqualTo(approved.operatingInfoWarning());
+
+		updateKeptPlaceHours(fixture, "09:00~18:00", "연중무휴");
+		assertThat(approve(fixture)).isEqualTo(approved);
+		assertThat(revision(fixture)).isEqualTo(1);
+	}
+
+	@Test
+	void keepsHourValidationForMovesThatSpecifyATime() {
+		var fixture = fixture(DAY, true, false);
+		updateKeptPlaceHours(fixture, "12:00~18:00", "연중무휴");
+
+		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
+			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
+		assertUnapplied(fixture, 0);
+	}
+
+	@Test
+	void rejectsMovingAnExistingVisitToAKnownClosure() {
+		var fixture = fixture(DAY, true, true);
+		updateKeptPlaceHours(fixture, "09:00~18:00", "매주 수요일");
+
+		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
+			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
+		assertUnapplied(fixture, 0);
+	}
+
+	@Test
+	void stillRejectsAddingANewPlaceWithUnknownHours() {
+		var fixture = fixture(DAY);
+		jdbc.sql("update attraction set closed_days=null where id=?").param(fixture.newAttractionId()).update();
+
+		assertThatThrownBy(() -> approve(fixture)).isInstanceOfSatisfying(BusinessException.class,
+			error -> assertThat(error.getErrorCode()).isEqualTo(TripErrorCode.TRIP_PROPOSAL_UNAVAILABLE));
+		assertUnapplied(fixture, 0);
+	}
+
+	private void updateKeptPlaceHours(Fixture fixture, String hours, String closedDays) {
+		jdbc.sql("""
+			update attraction set operating_hours=:hours, closed_days=:closedDays
+			where id=(select attraction_id from trip_place where id=:placeId)
+			""").param("hours", hours).param("closedDays", closedDays).param("placeId", fixture.keptPlaceId()).update();
+	}
+
+	@Test
 	void rollsBackWhenAnInvalidStoredVisitFailsDuringApply() {
 		// A malformed saved proposal inserts a new place before TripPlace.move rejects the date.
 		var fixture = fixture(DAY.plusDays(1));
@@ -151,10 +209,14 @@ class TripProposalApproverTest {
 	}
 
 	private Fixture fixture(LocalDate newVisitDate) {
+		return fixture(newVisitDate, false, false);
+	}
+
+	private Fixture fixture(LocalDate newVisitDate, boolean moveKeptVisit, boolean dateOnly) {
 		return tx.execute(status -> {
 			var member = MemberFixture.createMember(MemberFixture.createOAuthIdentity(UUID.randomUUID().toString()));
 			entityManager.persist(member);
-			var trip = Trip.create(member.getId(), "서울 여행", DAY, DAY);
+			var trip = Trip.create(member.getId(), "서울 여행", DAY, moveKeptVisit ? DAY.plusDays(1) : DAY);
 			entityManager.persist(trip);
 			var attraction = attraction("박물관");
 			var oldAttraction = attraction("옛 미술관");
@@ -170,7 +232,11 @@ class TripProposalApproverTest {
 			var removed = new Visit(remove.getId(), oldAttraction.getId(), "옛 미술관", DAY, null, null, 2, null, null);
 			var added = new Visit(null, newAttraction.getId(), "새 미술관", newVisitDate, LocalTime.of(11, 0),
 				LocalTime.NOON, 2, null, "전시 관람");
-			var proposal = TripProposal.create(trip, List.of(kept, removed), List.of(kept, added),
+			var after = moveKeptVisit
+				? List.of(new Visit(keep.getId(), attraction.getId(), "박물관", DAY.plusDays(1), dateOnly ? null : LocalTime.of(10, 0),
+					dateOnly ? null : LocalTime.of(11, 0), 1, "예약 확인", "둘째 날로 이동"))
+				: List.of(kept, added);
+			var proposal = TripProposal.create(trip, List.of(kept, removed), after,
 				id -> entityManager.getReference(Attraction.class, id));
 			entityManager.persist(proposal);
 			return new Fixture(member.getId(), trip.getId(), proposal.getId(), keep.getId(), remove.getId(), newAttraction.getId());

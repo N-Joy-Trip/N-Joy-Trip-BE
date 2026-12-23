@@ -28,6 +28,10 @@ public record OperatingInfo(
 		return OperatingHours.verify(info, date, start, end);
 	}
 
+	public static VisitAvailability verifyVisitDay(OperatingInfo info, LocalDate date) {
+		return OperatingHours.verifyDay(info, date);
+	}
+
 	public OperatingInfo fillMissing(OperatingInfo other) {
 		return new OperatingInfo(prefer(phoneNumber, other.phoneNumber), prefer(operatingHours, other.operatingHours),
 			prefer(closedDays, other.closedDays), parkingAvailable == null ? other.parkingAvailable : parkingAvailable,

@@ -1,7 +1,9 @@
 package com.njoytrip.application.attraction;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -119,6 +121,44 @@ class AttractionCandidateFinderTest {
 
 		assertThat(finder.findCandidates(criteria)).isEmpty();
 		then(repository).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void resolvesLandmarkAndKeepsOnlyNearbyCafesEvenIfTheAddressLacksTheLandmarkName() {
+		var criteria = new Criteria("분위기 좋은 카페", "경주", AttractionType.RESTAURANT, 10, false,
+			Ranking.SEMANTIC, "황리단길", null, true);
+		var anchor = attraction(10, "경상북도 경주시 포석로", AttractionType.TOURIST_SPOT);
+		ReflectionTestUtils.setField(anchor, "name", "경주 황리단길");
+		var cafe = attraction(11, "경상북도 경주시 첨성로", AttractionType.RESTAURANT);
+		ReflectionTestUtils.setField(cafe, "name", "작은 카페");
+		var restaurant = attraction(12, "경상북도 경주시 첨성로", AttractionType.RESTAURANT);
+		var distantCafe = attraction(13, "경상북도 경주시 산업로", AttractionType.RESTAURANT);
+		ReflectionTestUtils.setField(distantCafe, "description", "커피와 디저트");
+		ReflectionTestUtils.setField(distantCafe, "coordinate", new Coordinate(37.55, 127.0));
+
+		var lookup = new Criteria("황리단길", "경주", null, 10, false, Ranking.PLACE_NAME);
+		var nearby = criteria.around(anchor.getCoordinate());
+		given(keywordIndex.findCandidateIds(lookup, 30)).willReturn(List.of(10L));
+		given(repository.findAllByIdIn(Set.of(10L))).willReturn(List.of(anchor));
+		given(keywordIndex.findCandidateIds(nearby, 30)).willReturn(List.of(11L, 12L));
+		given(repository.findIdsInsideBounds(anyDouble(), anyDouble(), anyDouble(), anyDouble())).willReturn(List.of(11L, 12L, 13L));
+		given(vectorIndex.findCandidateIds(nearby, 30, List.of(11L, 12L, 13L))).willReturn(List.of(13L));
+		given(repository.findAllByIdIn(Set.of(11L, 12L, 13L))).willReturn(List.of(cafe, restaurant, distantCafe));
+
+		assertThat(finder.findNearby(criteria)).singleElement().satisfies(result -> {
+			assertThat(result.attraction()).isEqualTo(cafe);
+			assertThat(result.distanceKm()).isZero();
+		});
+	}
+
+	@Test
+	void asksForARecognizableLandmarkWhenThereIsNoMatch() {
+		var criteria = new Criteria("카페", null, AttractionType.RESTAURANT, 10, false,
+			Ranking.SEMANTIC, "이름 없는 골목", null, true);
+
+		assertThatThrownBy(() -> finder.findCandidates(criteria))
+			.isInstanceOf(AttractionCandidateFinder.NearbyPlaceUnavailable.class);
+		then(vectorIndex).shouldHaveNoInteractions();
 	}
 
 	private Attraction attraction(long id, String address, AttractionType type) {

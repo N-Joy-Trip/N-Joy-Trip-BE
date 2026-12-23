@@ -126,7 +126,7 @@ final class ChatBotImpl implements ChatBot {
 	@Override
 	public List<RecommendedPlace> recommend(ChatContext context, InterpretedQuestion question, List<Attraction> places) {
 		try {
-			var generation = client.prompt().system(RECOMMENDATION_INSTRUCTIONS).user(input(context, question, places))
+			var generation = client.prompt().system(RECOMMENDATION_INSTRUCTIONS).user(input(ChatPromptPrivacy.candidateContext(context), question, places))
 				.options(OpenAiChatOptions.builder().maxCompletionTokens(1_600).extraBody(recommendationFormat))
 				.call().chatResponse().getResult();
 			if (generation.getMetadata().getFinishReasonCategory() != FinishReasonCategory.COMPLETED) {
@@ -142,7 +142,7 @@ final class ChatBotImpl implements ChatBot {
 	@Override
 	public List<PlaceAssessment> assessPlaces(ChatContext context, InterpretedQuestion question, List<FilterCandidate> candidates) {
 		try {
-			var input = jsonMapper.writeValueAsString(new FilterInput(ChatPromptPrivacy.context(context), question, candidates));
+			var input = jsonMapper.writeValueAsString(new FilterInput(ChatPromptPrivacy.candidateContext(context), question, candidates));
 			var generation = client.prompt().system(FILTER_INSTRUCTIONS).user(input)
 				.options(OpenAiChatOptions.builder().maxCompletionTokens(4_000).extraBody(filterFormat))
 				.call().chatResponse().getResult();

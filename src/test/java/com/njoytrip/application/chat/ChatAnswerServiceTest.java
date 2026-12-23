@@ -263,13 +263,28 @@ class ChatAnswerServiceTest {
 			false, List.of(), List.of(), false, null, Ranking.BALANCED);
 		var routed = interpreted.routePlaces(PlaceScope.SEARCH);
 		var cafe = place(1, "카페공가", null, null);
-		given(finder.findCandidates(new Criteria("카페", "대구", AttractionType.RESTAURANT, 10, false, Ranking.BALANCED)))
+		given(finder.findCandidates(new Criteria("카페", "대구", AttractionType.RESTAURANT, 10, false, Ranking.BALANCED, null, null, true)))
 			.willReturn(List.of(cafe));
 		given(bot.recommend(request, routed, List.of(cafe))).willReturn(List.of(new RecommendedPlace(1L, "카페예요.")));
 
 		assertThat(answers.stream(request, interpreted, text -> {}).recommendations()).extracting(card -> card.attractionId())
 			.containsExactly(1L);
 		then(repository).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void keepsTheLandmarkOnlyForAnExplicitNearbySearchOrReference() {
+		var interpreted = new InterpretedQuestion(ChatIntent.RECOMMENDATION, "분위기 좋은 카페", "경주",
+			AttractionType.CULTURAL_FACILITY, null, false, List.of(), List.of(), false, null,
+			Ranking.SEMANTIC, List.of(), null, null, null, PlaceScope.SEARCH, "황리단길");
+		var nearby = interpreted.toCriteria(10, "황리단길 근처 분위기 좋은 카페 찾아줘").orElseThrow();
+		assertThat(nearby.nearbyPlace()).isEqualTo("황리단길");
+		assertThat(nearby.type()).isEqualTo(AttractionType.RESTAURANT);
+		assertThat(interpreted.toCriteria(10, "그 근처에서 분위기 좋은 곳은?")).contains(nearby);
+
+		var fresh = interpreted.toCriteria(10, "분위기 좋은 카페 찾아줘").orElseThrow();
+		assertThat(fresh.nearbyPlace()).isNull();
+		assertThat(fresh.region()).isEqualTo("경주");
 	}
 
 	@Test
@@ -332,6 +347,60 @@ class ChatAnswerServiceTest {
 		assertThat(answers.stream(context, offTopic, output::append).recommendations()).isEmpty();
 		assertThat(output.toString()).isEqualTo("여행과 관련된 질문을 해 주세요.");
 		then(finder).shouldHaveNoInteractions();
+		then(bot).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void keepsSearchContextWhenNoNearbyCandidatesAreFoundAndReusesItForADistanceRequest() {
+		var original = new ChatContext(10, 2, "황리단길 근처 카페 찾아줘", List.of(), null,
+			new TripContext(1, "경주", null, null, List.of()));
+		var initial = new InterpretedQuestion(ChatIntent.RECOMMENDATION, "카페", "경주", AttractionType.RESTAURANT,
+			null, false, List.of(), List.of(), false, null, Ranking.SEMANTIC, List.of(), null, null, null,
+			PlaceScope.SEARCH, "황리단길");
+		var nearby = initial.toCriteria(10, original.question()).orElseThrow();
+		given(finder.findNearby(nearby)).willReturn(List.of());
+		var empty = answers.stream(original, initial, text -> {});
+		assertThat(empty.reference().places()).isEmpty();
+		assertThat(empty.reference().search().nearbyPlace()).isEqualTo("황리단길");
+
+		var followup = new ChatContext(11, 2, "그 근처에서 가장 가까운 카페 찾아줘", List.of(), null, original.trip(),
+			new ChatContext.PreviousReply(10L, empty.reference()));
+		var interpreted = new InterpretedQuestion(ChatIntent.RECOMMENDATION, "카페", null, null,
+			null, false, List.of(), List.of(), false, null, Ranking.SEMANTIC);
+		var closest = new Criteria("카페", "경주", AttractionType.RESTAURANT, 10, false, Ranking.NEAREST,
+			"황리단길", null, true);
+		given(finder.findNearby(closest)).willReturn(List.of(
+			new AttractionCandidateFinder.NearbyAttraction(place(1, "첫 카페", null, null), 0.2),
+			new AttractionCandidateFinder.NearbyAttraction(place(2, "둘째 카페", null, null), 0.7)));
+
+		var cards = answers.stream(followup, interpreted, text -> {}).recommendations();
+		assertThat(cards).extracting(card -> card.distanceKm()).containsExactly(0.2, 0.7);
+		then(bot).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void asksForAnAnchorForNearestAndHandlesAnUnresolvableNamedAnchor() {
+		var question = new InterpretedQuestion(ChatIntent.RECOMMENDATION, "카페", null, null,
+			null, false, List.of(), List.of(), false, null, Ranking.SEMANTIC);
+		var trip = new TripContext(1, "경주", null, null, List.of());
+		var ask = new ChatContext(1, 1, "가장 가까운 카페 찾아줘", List.of(), null, trip);
+		var output = new StringBuilder();
+		assertThat(answers.stream(ask, question, output::append).recommendations()).isEmpty();
+		assertThat(output.toString()).contains("어느 장소에서");
+		then(finder).shouldHaveNoInteractions();
+
+		var request = new ChatContext(2, 1, "없는 골목 근처 카페", List.of(), null, trip,
+			new ChatContext.PreviousReply(1L, new ChatReplyReference(null, Scope.SEARCH, List.of(),
+				new ChatReplyReference.Search("경주", "황리단길", AttractionType.RESTAURANT))));
+		var candidate = new InterpretedQuestion(ChatIntent.RECOMMENDATION, "카페", null, null, null,
+			false, List.of(), List.of(), false, null, Ranking.SEMANTIC, List.of(), null, null, null,
+			PlaceScope.SEARCH, "없는 골목");
+		given(finder.findNearby(candidate.toCriteria(10, request.question()).orElseThrow()))
+			.willThrow(new AttractionCandidateFinder.NearbyPlaceUnavailable());
+		output.setLength(0);
+
+		assertThat(answers.stream(request, candidate, output::append).recommendations()).isEmpty();
+		assertThat(output.toString()).contains("기준 장소를 특정하지 못했어요");
 		then(bot).shouldHaveNoInteractions();
 	}
 

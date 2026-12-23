@@ -46,7 +46,8 @@ class TripProposalGeneratorImplTest {
 				"\"sourcePlaceId\":null,\"attractionId\":502",
 				"기존 장소를 둘째 날로 이동",
 				"\"sourcePlaceId\":22,\"attractionId\":502",
-				"{\"removedPlaceIds\":[],\"visits\":[]}");
+					"운영정보 누락, 휴무, 영업시간 또는 휴게시간 충돌과 관계없이",
+					"날짜만 요청하면 두 시각을 null로 둡니다");
 			var schema = request.path("response_format").path("json_schema");
 			assertThat(schema.path("strict").asBoolean()).isTrue();
 			assertThat(schema.path("schema").path("properties").path("visits").path("type").asString()).isEqualTo("array");

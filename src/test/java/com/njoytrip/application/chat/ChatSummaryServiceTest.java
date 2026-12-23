@@ -42,37 +42,37 @@ class ChatSummaryServiceTest {
 		var room = room();
 		var otherRoom = room();
 		var other = completed(otherRoom, 99);
-		for (int i = 1; i <= 9; i++) {
+		for (int i = 1; i <= 14; i++) {
 			finished(completed(room, i));
 		}
 		assertThat(summaries.findById(room.getId())).isEmpty();
-		var tenth = completed(room, 10);
+		var fifteenth = completed(room, 15);
 		given(summarizer.summarize(eq(null), anyList())).willReturn("장거리 도보 제외");
-		finished(tenth);
-		finished(tenth);
+		finished(fifteenth);
+		finished(fifteenth);
 		finished(other);
 		assertThat(summaries.findById(otherRoom.getId())).isEmpty();
 
-		for (int i = 11; i <= 12; i++) {
+		for (int i = 16; i <= 17; i++) {
 			finished(completed(room, i));
 		}
-		var next = message(room, 13);
+		var next = message(room, 18);
 		var context = contexts.findContext(next.getId());
 		assertThat(context.summary()).isEqualTo("장거리 도보 제외");
 		assertThat(context.history()).extracting(ConversationTurn::question)
-			.containsExactly("질문6", "질문7", "질문8", "질문9", "질문10", "질문11", "질문12");
+			.containsExactlyElementsOf(questions(6, 17));
 		assertThat(em.createQuery("select count(m) from ChatMessage m where m.room.id = :id", Long.class)
-			.setParameter("id", room.getId()).getSingleResult()).isEqualTo(13);
+			.setParameter("id", room.getId()).getSingleResult()).isEqualTo(18);
 
 		given(summarizer.summarize(eq("장거리 도보 제외"), anyList())).willReturn("짧은 도보 가능");
 		complete(next);
 		finished(next);
-		finished(completed(room, 14));
-		finished(completed(room, 15));
-		var updated = contexts.findContext(message(room, 16).getId());
+		finished(completed(room, 19));
+		finished(completed(room, 20));
+		var updated = contexts.findContext(message(room, 21).getId());
 		assertThat(updated.summary()).isEqualTo("짧은 도보 가능");
 		assertThat(updated.history()).extracting(ConversationTurn::question)
-			.containsExactly("질문11", "질문12", "질문13", "질문14", "질문15");
+			.containsExactlyElementsOf(questions(11, 20));
 		verify(summarizer).summarize(null, turns(1));
 		verify(summarizer).summarize("장거리 도보 제외", turns(6));
 		verifyNoMoreInteractions(summarizer);
@@ -83,12 +83,12 @@ class ChatSummaryServiceTest {
 		var room = room();
 		given(summarizer.summarize(eq(null), anyList()))
 			.willThrow(new IllegalStateException("GMS unavailable")).willReturn("부모님 동행");
-		for (int i = 1; i <= 10; i++) {
+		for (int i = 1; i <= 15; i++) {
 			finished(completed(room, i));
 		}
-		var next = message(room, 11);
+		var next = message(room, 16);
 		assertThat(summaries.findById(room.getId())).isEmpty();
-		assertThat(contexts.findContext(next.getId()).history()).hasSize(10);
+		assertThat(contexts.findContext(next.getId()).history()).hasSize(15);
 		complete(next);
 		finished(next);
 		assertThat(summaries.findById(room.getId()).orElseThrow().getSummary()).isEqualTo("부모님 동행");
@@ -99,30 +99,34 @@ class ChatSummaryServiceTest {
 		var room = room();
 		String limit = "가".repeat(ChatSummary.MAX_LENGTH);
 		given(summarizer.summarize(eq(null), anyList())).willReturn(limit + "나", limit);
-		for (int i = 1; i <= 10; i++) {
+		for (int i = 1; i <= 15; i++) {
 			finished(completed(room, i));
 		}
 		assertThat(summaries.findById(room.getId())).isEmpty();
 
-		finished(completed(room, 11));
+		finished(completed(room, 16));
 
-		var context = contexts.findContext(message(room, 12).getId());
+		var context = contexts.findContext(message(room, 17).getId());
 		assertThat(context.summary()).isEqualTo(limit);
-		assertThat(context.history()).hasSize(6);
+		assertThat(context.history()).hasSize(11);
 	}
 
 	@Test
 	void waitsForOlderUnfinishedTurnBeforeAdvancingCheckpoint() {
 		var room = room();
 		var first = message(room, 1);
-		for (int i = 2; i <= 11; i++) {
+		for (int i = 2; i <= 16; i++) {
 			finished(completed(room, i));
 		}
 		assertThat(summaries.findById(room.getId())).isEmpty();
 		complete(first);
 		given(summarizer.summarize(null, turns(1))).willReturn("누적 요약");
-		finished(completed(room, 12));
+		finished(completed(room, 17));
 		verify(summarizer).summarize(null, turns(1));
+	}
+
+	private List<String> questions(int first, int last) {
+		return IntStream.rangeClosed(first, last).mapToObj(i -> "질문" + i).toList();
 	}
 
 	private List<ConversationTurn> turns(int first) {

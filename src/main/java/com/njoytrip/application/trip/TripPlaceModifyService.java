@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -92,7 +93,7 @@ public class TripPlaceModifyService {
         place.deleteMemo();
     }
 
-    void applyProposal(Trip trip, List<Visit> proposed) {
+    void applyProposal(Trip trip, List<Visit> proposed, Set<Long> removedPlaceIds) {
         var current = tripPlaceRepository.findAllByTrip_Id(trip.getId()).stream()
                 .collect(Collectors.toMap(TripPlace::getId, Function.identity()));
 
@@ -107,6 +108,9 @@ public class TripPlaceModifyService {
                 }
             }
             place.move(visit.visitDate(), visit.visitOrder());
+        }
+        if (!current.keySet().equals(removedPlaceIds)) {
+            throw new BusinessException(TripErrorCode.TRIP_PROPOSAL_STALE);
         }
         current.values().forEach(tripPlaceRepository::delete);
         trip.increaseRevision();

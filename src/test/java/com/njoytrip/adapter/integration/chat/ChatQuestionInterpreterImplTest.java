@@ -35,7 +35,7 @@ class ChatQuestionInterpreterImplTest {
 	private static final String RESULT = """
 		{"intent":"RECOMMENDATION","searchQuery":"실내 전시","region":"속초","type":"CULTURAL_FACILITY",
 		 "targetDay":2,"parkingRequired":false,"constraints":["장거리 도보 제외"],"preferences":["실내"],
-		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[]}
+		 "needsClarification":false,"clarificationQuestion":null,"ranking":"SEMANTIC","placeNames":[],"move":null,"visitOrder":null,"lookupScope":null,"placeScope":null}
 		""";
 
 
@@ -67,9 +67,62 @@ class ChatQuestionInterpreterImplTest {
 		assertThat(payload.path("model").asString()).isEqualTo("gpt-5.4-mini");
 		assertThat(payload.path("messages").path(0).path("role").asString()).isEqualTo("developer");
 		assertThat(payload.path("messages").path(0).path("content").asString())
-			.contains("[판단 순서]", "직전 제안 수락", "아까 추천한 곳 일정에 추가해줘");
+			.contains("[기능 선택]", "[기능별 입력]", "[헷갈리는 경계]");
 		assertThat(payload.path("messages").path(1).path("content").asString()).isEqualTo(JSON.writeValueAsString(CONTEXT));
 		assertThat(payload.path("response_format").path("json_schema").path("strict").asBoolean()).isTrue();
+	}
+
+	@Test
+	void parsesDifferentSourceAndDestinationDaysAndKeepsTheOriginalPlaceReference() {
+		server.completion("""
+			{"intent":"MODIFY_ITINERARY","searchQuery":null,"region":null,"type":null,
+			 "targetDay":2,"parkingRequired":false,"constraints":[],"preferences":[],
+			 "needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[],
+			 "move":{"sourceDay":1,"placeReference":"곱창골묵","contextPlaceReference":null,"sourceVisitOrder":null},"visitOrder":null,"lookupScope":null,"placeScope":null}
+			""");
+
+		var result = interpreter.interpret(CONTEXT);
+
+		assertThat(result.move()).isEqualTo(new InterpretedQuestion.MoveRequest(1, "곱창골묵", null, null));
+		assertThat(result.targetDay()).isEqualTo(2);
+		assertThat(result.needsClarification()).isFalse();
+		assertThat(result.toCriteria(10)).isEmpty();
+	}
+
+
+	@Test
+	void identifiesAMemoLookupWithoutTouristSearch() {
+		server.completion("""
+			{"intent":"VISIT_MEMO","searchQuery":"도시 숲","region":null,"type":null,
+			 "targetDay":1,"parkingRequired":false,"constraints":[],"preferences":[],
+			 "needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[],
+			 "move":null,"visitOrder":2,"lookupScope":"VISIT","placeScope":null}
+			""");
+
+		var result = interpreter.interpret(CONTEXT);
+
+		assertThat(result.intent()).isEqualTo(ChatIntent.VISIT_MEMO);
+		assertThat(result.targetDay()).isEqualTo(1);
+		assertThat(result.visitOrder()).isEqualTo(2);
+		assertThat(result.searchQuery()).isEqualTo("도시 숲");
+		assertThat(result.toCriteria(5)).isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"ITINERARY_INFO", "NEXT_VISIT"})
+	void acceptsSavedItineraryLookupsWithoutSendingThemToPlaceSearch(String intent) {
+		server.completion("""
+			{"intent":"%s","searchQuery":null,"region":null,"type":null,
+			 "targetDay":1,"parkingRequired":false,"constraints":[],"preferences":[],
+			 "needsClarification":false,"clarificationQuestion":null,"ranking":null,"placeNames":[],
+			 "move":null,"visitOrder":null,"lookupScope":null,"placeScope":null}
+			""".formatted(intent));
+
+		var result = interpreter.interpret(CONTEXT);
+
+		assertThat(result.intent().isItineraryLookup()).isTrue();
+		assertThat(result.targetDay()).isEqualTo(1);
+		assertThat(result.toCriteria(5)).isEmpty();
 	}
 
 	@Test
@@ -77,7 +130,7 @@ class ChatQuestionInterpreterImplTest {
 		server.completion(RESULT.replace("\"placeNames\":[]", "\"placeNames\":[\"해맞이 공원\",\"이월드\"]"));
 		assertThat(interpreter.interpret(CONTEXT).placeNames()).isEmpty();
 		assertThat(server.request().path("messages").path(0).path("content").asString())
-			.contains("후보나 아이디어 문의", "두 장소는 검색 기준");
+			.contains("새 장소 후보나 활동 아이디어", "두 장소는 검색의 기준");
 	}
 
 	@Test

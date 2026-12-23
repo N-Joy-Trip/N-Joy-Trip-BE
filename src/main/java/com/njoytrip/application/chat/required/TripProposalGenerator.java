@@ -10,7 +10,11 @@ import com.njoytrip.domain.attraction.Attraction;
 
 public interface TripProposalGenerator {
 
-	List<SuggestedVisit> generate(ChatContext context, InterpretedQuestion question, List<Attraction> candidates);
+	Suggestion generate(ChatContext context, InterpretedQuestion question, List<Attraction> candidates, ResolvedMove move);
+
+	record ResolvedMove(long placeId, LocalDate destination) {}
+
+	record Suggestion(List<SuggestedVisit> visits, List<Long> removedPlaceIds) {}
 
 	record SuggestedVisit(Long sourcePlaceId, long attractionId, LocalDate visitDate, LocalTime startTime,
 		LocalTime endTime, int visitOrder, String reason, boolean revisit) {}

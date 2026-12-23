@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.njoytrip.application.chat.TripContext;
 import com.njoytrip.domain.chat.ChatMessage;
 import com.njoytrip.domain.chat.ChatRecommendation;
+import com.njoytrip.domain.chat.ChatReplyReference;
 import com.njoytrip.domain.chat.enums.ChatMessageStatus;
 import com.njoytrip.domain.trip.TripProposal;
 
@@ -42,6 +43,12 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 		order by m.id desc
 		""")
 	List<ChatMessage> findRecentCompleted(@Param("roomId") long roomId, @Param("before") long before, Pageable pageable);
+
+	@Query("""
+		select m from ChatMessage m where m.room.id = :roomId and m.id < :before and m.status = COMPLETED
+		and (m.replyReference is not null or m.recommendations is not null) order by m.id desc
+		""")
+	List<ChatMessage> findRecentRepliesWithPlaces(long roomId, long before, Pageable pageable);
 
 	@Query("""
 		select m from ChatMessage m where m.room.id = :roomId and m.id > :after
@@ -90,22 +97,32 @@ public interface ChatMessageWorkRepository extends Repository<ChatMessage, Long>
 	@Query("select m.attemptCount from ChatMessage m where m.id = :id")
 	int findAttemptCount(@Param("id") long id);
 
-	@Transactional
-	@Modifying
-	@Query("""
-		update ChatMessage m set m.status = COMPLETED, m.answer = :answer, m.processingUntil = null
-		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
-		""")
-	int complete(@Param("id") long id, @Param("attempt") int attempt, @Param("answer") String answer);
+	default int complete(long id, int attempt, String answer) {
+		return complete(id, attempt, answer, false, null, null);
+	}
 
 	@Transactional
 	@Modifying
 	@Query("""
 		update ChatMessage m set m.status = COMPLETED, m.answer = :answer, m.processingUntil = null,
-		  m.recommendations = :recommendations
+		  m.memoAnswer = :memoAnswer, m.itineraryContext = :itineraryContext, m.replyReference = :reference
 		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
 		""")
-	int completeWithRecommendations(long id, int attempt, String answer, List<ChatRecommendation> recommendations);
+	int complete(long id, int attempt, String answer, boolean memoAnswer, String itineraryContext, ChatReplyReference reference);
+
+	default int completeWithRecommendations(long id, int attempt, String answer, List<ChatRecommendation> recommendations) {
+		return completeWithRecommendations(id, attempt, answer, recommendations, null);
+	}
+
+	@Transactional
+	@Modifying
+	@Query("""
+		update ChatMessage m set m.status = COMPLETED, m.answer = :answer, m.processingUntil = null,
+		  m.recommendations = :recommendations, m.replyReference = :reference
+		where m.id = :id and m.status = PROCESSING and m.attemptCount = :attempt
+		""")
+	int completeWithRecommendations(long id, int attempt, String answer, List<ChatRecommendation> recommendations,
+		ChatReplyReference reference);
 
 	@Modifying
 	@Query("""

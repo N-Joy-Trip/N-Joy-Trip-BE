@@ -64,7 +64,7 @@ public class ChatSummaryService {
 		if (work.existsUnfinishedBefore(roomId, nextCheckpoint)) {
 			return;
 		}
-		var turns = batch.stream().map(m -> new ConversationTurn(m.getQuestion(), m.getAnswer())).toList();
+		var turns = batch.stream().map(m -> new ConversationTurn(m.getQuestion(), m.getAnswerForContext())).toList();
 		String summary = summarizer.summarize(previous.map(ChatSummary::getSummary).orElse(null), turns);
 		if (summary == null || summary.isBlank() || summary.codePointCount(0, summary.length()) > ChatSummary.MAX_LENGTH) {
 			throw new IllegalStateException("Invalid chat summary");

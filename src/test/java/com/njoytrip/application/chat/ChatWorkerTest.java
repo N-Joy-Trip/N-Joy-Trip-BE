@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -17,6 +18,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,7 +80,7 @@ class ChatWorkerTest {
 
 	@Test
 	void savesAnswerOnce() {
-		var worker = worker((context, question, places, onChunk) -> onChunk.accept(context.question()),
+		var worker = worker(answering((context, onChunk) -> onChunk.accept(context.question())),
 			new SyncTaskExecutor(), dispatcher, 1);
 
 		worker.processDueMessages();
@@ -156,7 +159,7 @@ class ChatWorkerTest {
 		assertThat(work.claim(messageId, 120, 3)).isEqualTo(3);
 		expireLease();
 
-		worker((context, question, places, onChunk) -> onChunk.accept(context.question()),
+		worker(answering((context, onChunk) -> onChunk.accept(context.question())),
 			new SyncTaskExecutor(), dispatcher, 1).processDueMessages();
 
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.FAILED);
@@ -194,7 +197,7 @@ class ChatWorkerTest {
 
 		var started = new CountDownLatch(2);
 		var finish = new CountDownLatch(1);
-		ChatBot bot = (context, question, places, onChunk) -> {
+		ChatBot bot = answering((context, onChunk) -> {
 			started.countDown();
 			try {
 				if (!finish.await(5, TimeUnit.SECONDS)) {
@@ -205,7 +208,7 @@ class ChatWorkerTest {
 				throw new IllegalStateException(exception);
 			}
 			onChunk.accept(context.question());
-		};
+		});
 
 		try (var executor = Executors.newFixedThreadPool(2)) {
 			var worker = worker(bot, executor::execute, dispatcher, 2);
@@ -222,7 +225,7 @@ class ChatWorkerTest {
 		assertThat(message().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 		assertThat(work.findById(otherId).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 
-		var nextWorker = worker((context, question, places, onChunk) -> onChunk.accept(context.question()), new SyncTaskExecutor(), dispatcher, 1);
+		var nextWorker = worker(answering((context, onChunk) -> onChunk.accept(context.question())), new SyncTaskExecutor(), dispatcher, 1);
 		nextWorker.processDueMessages();
 		assertThat(work.findById(nextInRoom).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 	}
@@ -232,7 +235,7 @@ class ChatWorkerTest {
 	void dispatchesNextMessageWhenAnswerEnds() {
 		long nextId = messages.save(ChatMessage.create(room, "다음 질문")).getId();
 		var refills = new ArrayDeque<Runnable>();
-		ChatBot bot = (context, question, places, onChunk) -> onChunk.accept(context.question());
+		ChatBot bot = answering((context, onChunk) -> onChunk.accept(context.question()));
 		var worker = worker(bot, new SyncTaskExecutor(), refills::add, 1);
 
 		worker.processDueMessages();
@@ -246,10 +249,19 @@ class ChatWorkerTest {
 		assertThat(work.findById(nextId).orElseThrow().getStatus()).isEqualTo(ChatMessageStatus.COMPLETED);
 	}
 
+	private ChatBot answering(BiConsumer<ChatContext, Consumer<String>> answer) {
+		ChatBot bot = mock(ChatBot.class);
+		willAnswer(invocation -> {
+			answer.accept(invocation.getArgument(0), invocation.getArgument(3));
+			return null;
+		}).given(bot).streamAnswer(any(), any(), any(), any());
+		return bot;
+	}
+
 	private ChatWorker worker(ChatBot bot, TaskExecutor answers, TaskExecutor refill, int concurrency) {
 		return new ChatWorker(work, contexts,
 			context -> new InterpretedQuestion(ChatIntent.OTHER, null, null, null, null, false, List.of(), List.of(), false, null),
-			new ChatAnswerService(Optional.empty(), bot), events, Optional.empty(), null,
+			new ChatAnswerService(Optional.empty(), bot, mock(com.njoytrip.application.attraction.required.AttractionRepository.class), mock(ChatHistoryAnswer.class)), events, Optional.empty(), null,
 			answers, refill, meterRegistry, concurrency);
 	}
 

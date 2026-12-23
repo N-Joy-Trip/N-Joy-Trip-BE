@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.hibernate.annotations.CurrentTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -50,8 +51,17 @@ public class ChatMessage extends AbstractEntity {
 	@Column(columnDefinition = "TEXT")
 	private String answer;
 
+	@Column(nullable = false)
+	private boolean memoAnswer;
+
+	@Column(columnDefinition = "TEXT")
+	private String itineraryContext;
+
 	@JdbcTypeCode(SqlTypes.JSON)
 	private List<ChatRecommendation> recommendations;
+
+	@JdbcTypeCode(SqlTypes.JSON)
+	private ChatReplyReference replyReference;
 
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
@@ -77,6 +87,20 @@ public class ChatMessage extends AbstractEntity {
 		message.status = ChatMessageStatus.PENDING;
 		message.createdAt = LocalDateTime.now();
 		return message;
+	}
+
+	public String getAnswerForContext() {
+		if (itineraryContext != null) {
+			return itineraryContext;
+		}
+		if (memoAnswer) {
+			return "저장된 방문 메모를 확인했어요.";
+		}
+		if (recommendations == null || recommendations.isEmpty()) {
+			return answer;
+		}
+		var names = recommendations.stream().map(ChatRecommendation::name).distinct().collect(Collectors.joining(", "));
+		return answer + "\n추천 장소: " + names;
 	}
 
 	public List<ChatRecommendation> getRecommendations() {

@@ -54,8 +54,10 @@ class TripProposalApprovalService implements TripProposalApprover {
 
 		var visits = proposal.getPlaces().stream().filter(TripProposalPlace::isProposed)
 			.map(TripProposalPlace::getVisit).toList();
+		var removedPlaceIds = proposal.getPlaces().stream().filter(TripProposalPlace::isRemovalRequested)
+			.map(place -> place.getVisit().sourcePlaceId()).collect(Collectors.toSet());
 		String operatingInfoWarning = verifyLatestOperatingInfo(proposal, visits);
-		places.applyProposal(trip, visits);
+		places.applyProposal(trip, visits, removedPlaceIds);
 		proposal.apply(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS), trip.getRevision(), operatingInfoWarning);
 		return result(proposal, planId);
 	}
